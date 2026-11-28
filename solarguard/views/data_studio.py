@@ -1,4 +1,4 @@
-"""Page 6: Data Quality Studio, Correlation Matrix, Telemetry Explorer & Audit Exports."""
+"""Page 6: Data Quality Studio, Validator Diagnostics, Correlation Matrix & PDF/CSV/Excel Exports."""
 
 from __future__ import annotations
 
@@ -7,30 +7,33 @@ import streamlit as st
 
 from solarguard.charts import chart_correlation_heatmap
 from solarguard.config import WILAYAS_CATALOG, bi, wilaya_display_name
+from solarguard.data_loader import validate_telemetry_dataframe
 from solarguard.economics import compute_lifecycle_economics
 from solarguard.exporter import (
     build_excel_audit_workbook,
     build_html_audit_report,
+    build_pdf_audit_report,
     build_sample_csv_template,
 )
 from solarguard.ui import AppContext, cached_detect_anomalies, render_page_banner, render_section_header
 
 
 def render_data_studio_page(ctx: AppContext) -> None:
+    """Render Data Quality Validator, PDF/Excel/CSV/HTML Export Center, Stats & SCADA Explorer."""
     lg = ctx.lang
     render_page_banner(
         ctx,
         page_title=bi(
             lg,
-            "Data Studio, Statistical Audit & Report Exports",
-            "Studio de Données, Statistiques & Rapports d'Audit",
-            "استوديو البيانات، التدقيق الإحصائي وتصدير التقارير",
+            "Data Studio, Schema Validator & Executive Exports (PDF / CSV / Excel)",
+            "Studio de Données, Validateur & Rapports d'Audit (PDF / CSV / Excel)",
+            "استوديو البيانات، مدقق الجودة وتصدير التقارير (PDF / CSV / Excel)",
         ),
         subtitle=bi(
             lg,
-            "Hourly telemetry inspector, multivariate correlation matrix, descriptive statistics, and 1-click audit exports.",
-            "Exploration des séries horaires, matrice de corrélation, contrôle qualité et exports Excel / CSV / HTML.",
-            "مستكشف القياسات الساعية، مصفوفة ارتباط بيرسون، الإحصاءات الوصفية وتصدير تقارير التدقيق بضغطة واحدة.",
+            "Dataset validator diagnostics, multivariate correlation matrix, descriptive statistics, and 1-click PDF/CSV/Excel exports.",
+            "Validation qualité des séries horaires, matrice de corrélation et exports exécutifs PDF / CSV / Excel / HTML.",
+            "فحص سلامة البيانات الساعية، مصفوفة ارتباط بيرسون، الإحصاءات الوصفية وتصدير تقارير PDF وCSV وExcel بضغطة واحدة.",
         ),
     )
 
@@ -51,24 +54,61 @@ def render_data_studio_page(ctx: AppContext) -> None:
         ess_capex_per_kwh=t.default_ess_capex_per_kwh,
     )
 
+    # Dataset Validator Summary Card
+    val_res = ctx.validation or validate_telemetry_dataframe(ctx.df)
+    v1, v2, v3, v4 = st.columns(4)
+    v1.metric(
+        bi(lg, "Schema Validation", "Validation Schéma", "حالة تدقيق المخطط"),
+        bi(lg, "PASSED", "CONFORME", "مطابق") if val_res.is_valid else bi(lg, "ISSUES", "ERREURS", "تنبيهات"),
+        delta=f"+{val_res.row_count:,} valid rows" if val_res.is_valid else f"-{len(val_res.errors)} errors",
+    )
+    v2.metric(
+        bi(lg, "Active Coverage", "Couverture Active", "التغطية الزمنية"),
+        f"{len(ctx.df):,} h",
+        delta=f"{len(ctx.df) / 24.0:.1f} days",
+        delta_color="off",
+    )
+    v3.metric(
+        bi(lg, "Quality Warnings", "Avertissements Qualité", "تنبيهات الجودة"),
+        f"{len(val_res.warnings)}",
+        delta="+0 warnings" if len(val_res.warnings) == 0 else f"-{len(val_res.warnings)} advisories",
+    )
+    v4.metric(
+        bi(lg, "Flagged Fault Hours", "Heures Anormales", "ساعات الشذوذ المرصودة"),
+        f"{anom_res['summary']['flagged_hours']} h",
+        delta=f"{anom_res['summary']['incident_count']} incidents",
+        delta_color="off",
+    )
+
     with st.container(border=True):
         render_section_header(
             bi(
                 lg,
-                "Executive Audit & Telemetry Export Center",
-                "Centre d'Exportation des Rapports d'Audit",
-                "مركز تصدير تقارير التدقيق التنفيذية والبيانات الهندسية",
+                "Executive Audit & Telemetry Export Center (PDF • CSV • Excel • HTML)",
+                "Centre d'Exportation des Rapports d'Audit (PDF • CSV • Excel • HTML)",
+                "مركز تصدير تقارير التدقيق التنفيذية (PDF • CSV • Excel • HTML)",
             )
         )
         st.caption(
             bi(
                 lg,
-                "Download formatted multi-sheet Excel workbooks, anomaly-annotated CSV logs, printable HTML reports, or an upload template.",
-                "Téléchargez le classeur d'audit Excel multi-feuilles, les données annotées CSV, le rapport exécutif HTML ou un modèle CSV.",
-                "حمّل مصنف التدقيق متعدد الأوراق بصيغة Excel، أو السجلات المصنفة بصيغة CSV، أو التقرير التنفيذي للطباعة بصيغة HTML، أو نموذج الرفع.",
+                "Download binary PDF executive reports, multi-sheet Excel workbooks, anomaly-annotated CSV logs, printable HTML, or an upload template.",
+                "Téléchargez le rapport exécutif PDF, le classeur Excel multi-feuilles, les télémesures CSV annotées, le rapport HTML ou un modèle CSV.",
+                "حمّل التقرير التنفيذي بصيغة PDF، أو مصنف Excel متعدد الأوراق، أو السجلات المصنفة CSV، أو تقرير HTML، أو نموذج الرفع.",
             )
         )
 
+        w_obj = WILAYAS_CATALOG.get(ctx.wilaya_key, WILAYAS_CATALOG["Oran"])
+        w_name = wilaya_display_name(w_obj, lg)
+        pdf_bytes = build_pdf_audit_report(
+            site_label=ctx.site_label,
+            wilaya_name=w_obj.name,
+            kpis=ctx.kpis,
+            econ=econ,
+            anom_summary=anom_res["summary"],
+            incidents_df=incidents_df,
+            currency_symbol=sym,
+        )
         xlsx_bytes = build_excel_audit_workbook(
             site_label=ctx.site_label,
             kpis=ctx.kpis,
@@ -79,8 +119,6 @@ def render_data_studio_page(ctx: AppContext) -> None:
             currency_symbol=sym,
         )
         csv_bytes = annotated_df.to_csv(index=False).encode("utf-8")
-        w_obj = WILAYAS_CATALOG.get(ctx.wilaya_key, WILAYAS_CATALOG["Oran"])
-        w_name = wilaya_display_name(w_obj, lg)
         html_str = build_html_audit_report(
             site_label=ctx.site_label,
             wilaya_name=w_name,
@@ -92,19 +130,19 @@ def render_data_studio_page(ctx: AppContext) -> None:
         )
         tpl_bytes = build_sample_csv_template()
 
-        b1, b2, b3, b4 = st.columns(4)
+        b1, b2, b3, b4, b5 = st.columns(5)
         with b1:
             st.download_button(
-                label=bi(lg, "📊 Excel Audit (.xlsx)", "📊 Audit Excel (.xlsx)", "📊 مصنف تدقيق Excel (.xlsx)"),
-                data=xlsx_bytes,
-                file_name="SolarGuard_DZ_Energy_Audit.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                label=bi(lg, "📑 Audit Report (.pdf)", "📑 Rapport Audit (.pdf)", "📑 تقرير التدقيق (.pdf)"),
+                data=pdf_bytes,
+                file_name="SolarGuard_DZ_Executive_Audit.pdf",
+                mime="application/pdf",
                 type="primary",
                 width="stretch",
             )
         with b2:
             st.download_button(
-                label=bi(lg, "📄 Enriched Telemetry (.csv)", "📄 Télémesures Annotées (.csv)", "📄 القياسات المصنفة (.csv)"),
+                label=bi(lg, "📄 Telemetry (.csv)", "📄 Télémesures (.csv)", "📄 القياسات (.csv)"),
                 data=csv_bytes,
                 file_name="SolarGuard_DZ_Telemetry_Annotated.csv",
                 mime="text/csv",
@@ -112,15 +150,23 @@ def render_data_studio_page(ctx: AppContext) -> None:
             )
         with b3:
             st.download_button(
-                label=bi(lg, "🖨️ Executive Report (.html)", "🖨️ Rapport Exécutif (.html)", "🖨️ التقرير التنفيذي (.html)"),
+                label=bi(lg, "📊 Excel Audit (.xlsx)", "📊 Audit Excel (.xlsx)", "📊 مصنف Excel (.xlsx)"),
+                data=xlsx_bytes,
+                file_name="SolarGuard_DZ_Energy_Audit.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                width="stretch",
+            )
+        with b4:
+            st.download_button(
+                label=bi(lg, "🖨️ Web Report (.html)", "🖨️ Rapport Web (.html)", "🖨️ تقرير ويب (.html)"),
                 data=html_str.encode("utf-8"),
                 file_name="SolarGuard_DZ_Executive_Report.html",
                 mime="text/html",
                 width="stretch",
             )
-        with b4:
+        with b5:
             st.download_button(
-                label=bi(lg, "📥 Sample Upload Template", "📥 Modèle CSV d'Import", "📥 نموذج CSV جاهز للرفع"),
+                label=bi(lg, "📥 CSV Template", "📥 Modèle CSV", "📥 نموذج CSV"),
                 data=tpl_bytes,
                 file_name="SolarGuard_Upload_Template.csv",
                 mime="text/csv",

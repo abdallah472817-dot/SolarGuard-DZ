@@ -1,4 +1,4 @@
-"""Page 4: ML Quantile Energy Forecasting & Interactive PV + Battery ESS Sizing Simulator."""
+"""Page 4: ML Quantile Energy Forecasting (with 7-Day Baseline) & Interactive PV + ESS Simulator."""
 
 from __future__ import annotations
 
@@ -17,9 +17,11 @@ from solarguard.charts import (
 )
 from solarguard.config import PALETTE, bi
 from solarguard.ui import AppContext, cached_run_forecast, render_page_banner, render_section_header
+from solarguard.ui.tokens import format_compact_number
 
 
 def render_forecast_sim_page(ctx: AppContext) -> None:
+    """Render ML P10/P50/P90 forecaster benchmarked against 7-day seasonal baseline & ESS sizing lab."""
     lg = ctx.lang
     render_page_banner(
         ctx,
@@ -31,15 +33,15 @@ def render_forecast_sim_page(ctx: AppContext) -> None:
         ),
         subtitle=bi(
             lg,
-            "Strictly causal quantile HistGradientBoosting forecasts (P10/P50/P90) and prescriptive microgrid sizing lab.",
-            "Modèles Gradient Boosting Quantiles strictement causaux (P10/P50/P90) et laboratoire de dimensionnement.",
-            "نماذج التعلم الآلي الاحتمالية السببية (P10/P50/P90) ومحاكاة التصميم الأمثل للشبكة المصغرة وتخزين البطاريات.",
+            "Strictly causal quantile HistGradientBoosting forecasts (P10/P50/P90 vs 7-day baseline) and prescriptive microgrid sizing lab.",
+            "Modèles Gradient Boosting Quantiles strictement causaux (P10/P50/P90 vs référence 7j) et laboratoire de dimensionnement.",
+            "نماذج التعلم الآلي الاحتمالية السببية (P10/P50/P90 مقارنة بخط الأساس لـ 7 أيام) ومحاكاة التصميم الأمثل للشبكة المصغرة.",
         ),
     )
 
     tab_fc, tab_sim = st.tabs(
         [
-            bi(lg, "🤖 ML Short-Term Forecaster", "🤖 Prévision IA Court-Terme", "🤖 التنبؤ الذكي قصير المدى"),
+            bi(lg, "🤖 ML Forecaster & 7-Day Baseline", "🤖 Prévision IA & Référence 7j", "🤖 التنبؤ الذكي وخط الأساس لـ 7 أيام"),
             bi(lg, "🔋 PV + Battery ESS Sizing Lab", "🔋 Dimensionnement PV + Batterie", "🔋 مختبر تحجيم الألواح والبطاريات"),
         ]
     )
@@ -88,6 +90,7 @@ def render_forecast_sim_page(ctx: AppContext) -> None:
             m = fc_res["metrics"]
             fut_df = fc_res["forecast_df"]
             total_fut_kwh = float(fut_df["forecast_p50"].sum())
+            base_fut_kwh = float(fut_df["baseline_p50"].sum()) if "baseline_p50" in fut_df.columns else total_fut_kwh
             peak_fut_kw = float(fut_df["forecast_p50"].max())
 
             net_grid_fut = np.maximum(
@@ -101,32 +104,59 @@ def render_forecast_sim_page(ctx: AppContext) -> None:
             k1.metric(
                 bi(lg, "Causal Holdout R²", "R² Validation Causale", "معامل التحديد السببي R²"),
                 f"{m['r2']:.3f}",
-                delta=f"{m['holdout_hours']}h holdout",
+                delta=f"+{m['holdout_hours']}h causal split",
+                help=bi(
+                    lg,
+                    "Out-of-sample coefficient of determination on chronological holdout hours.",
+                    "Coefficient de détermination hors-échantillon sur la fenêtre causale de test.",
+                    "معامل التحديد خارج العينة على ساعات الاختبار الزمنية المتتالية.",
+                ),
             )
             k2.metric(
-                bi(lg, "Holdout MAE", "MAE Validation", "متوسط الخطأ المطلق MAE"),
+                bi(lg, "ML Holdout MAE", "MAE Modèle IA", "خطأ النموذج MAE"),
                 f"{m['mae']:.2f} kW",
-                delta=f"{m['nmae_pct']:.1f}% nMAE",
-                delta_color="off",
+                delta=f"{m['skill_vs_baseline_pct']:+.1f}% vs 7d baseline",
+                help=bi(
+                    lg,
+                    f"ML Mean Absolute Error ({m['nmae_pct']:.1f}% nMAE) vs 7-day seasonal-naive baseline MAE ({m['baseline_mae']:.2f} kW).",
+                    f"Erreur absolue moyenne IA ({m['nmae_pct']:.1f}% nMAE) vs référence saisonnière 7 jours ({m['baseline_mae']:.2f} kW).",
+                    f"متوسط الخطأ المطلق للنموذج مقارنة بخط الأساس الموسمي لـ 7 أيام ({m['baseline_mae']:.2f} kW).",
+                ),
             )
             k3.metric(
-                bi(lg, "Holdout RMSE", "RMSE Validation", "جذر متوسط مربع الخطأ RMSE"),
-                f"{m['rmse']:.2f} kW",
+                bi(lg, "7-Day Baseline MAE", "MAE Référence 7j", "خطأ خط الأساس (7 أيام)"),
+                f"{m['baseline_mae']:.2f} kW",
+                delta=f"RMSE {m['rmse']:.2f} kW",
+                delta_color="off",
+                help=bi(
+                    lg,
+                    "7-day (168h) seasonal-naive persistence benchmark (same weekday & hour one week prior).",
+                    "Référence saisonnière naïve à 7 jours (même jour et heure la semaine précédente).",
+                    "معيار المقارنة المرجعي لـ 7 أيام (نفس اليوم والساعة في الأسبوع السابق).",
+                ),
+            )
+            fut_vs_base_pct = (
+                100.0 * (total_fut_kwh - base_fut_kwh) / max(base_fut_kwh, 1.0) if base_fut_kwh > 0 else 0.0
             )
             k4.metric(
-                bi(lg, f"Next {horizon_h}h Target", f"Prévision {horizon_h}h", f"توقع {horizon_h} ساعة القادمة"),
-                f"{total_fut_kwh:,.0f} kWh",
-                delta=f"Peak {peak_fut_kw:,.1f} kW",
-                delta_color="off",
+                bi(lg, f"Next {horizon_h}h Forecast", f"Prévision {horizon_h}h", f"توقع {horizon_h} ساعة القادمة"),
+                f"{format_compact_number(total_fut_kwh, 1)} kWh",
+                delta=f"{fut_vs_base_pct:+.1f}% vs 7d base",
+                help=bi(
+                    lg,
+                    f"Cumulative P50 energy over next {horizon_h}h (Peak: {peak_fut_kw:,.1f} kW; 7-day baseline: {base_fut_kwh:,.0f} kWh).",
+                    f"Énergie cumulée P50 sur {horizon_h}h (Pointe : {peak_fut_kw:,.1f} kW ; base 7j : {base_fut_kwh:,.0f} kWh).",
+                    f"إجمالي الطاقة المتوقعة P50 خلال {horizon_h} ساعة (الذروة: {peak_fut_kw:,.1f} kW).",
+                ),
             )
             k5.metric(
                 bi(
                     lg,
                     f"Expected Net Grid ({horizon_h}h)",
                     f"Import Réseau Prévu ({horizon_h}h)",
-                    f"صافي استيراد الشبكة المتوقع ({horizon_h}h)",
+                    f"صافي استيراد الشبكة ({horizon_h}h)",
                 ),
-                f"{expected_net_import_kwh:,.0f} kWh",
+                f"{format_compact_number(expected_net_import_kwh, 1)} kWh",
                 delta=bi(lg, "Load − PV balance", "Bilan Charge − PV", "ميزان الحمل − الشمس"),
                 delta_color="off",
             )
@@ -137,9 +167,9 @@ def render_forecast_sim_page(ctx: AppContext) -> None:
                     render_section_header(
                         bi(
                             lg,
-                            "Strictly Causal Holdout Backtest & Ahead Forecast (P10–P90)",
-                            "Validation Historique Causale & Prévision P10–P90",
-                            "الاختبار التاريخي السببي والتنبؤ المستقبلي بنطاق الثقة (P10–P90)",
+                            "Causal Backtest, 7-Day Seasonal Baseline & Ahead Forecast (P10–P90)",
+                            "Validation Causale, Référence 7 Jours & Prévision P10–P90",
+                            "الاختبار السببي وخط الأساس لـ 7 أيام والتنبؤ المستقبلي (P10–P90)",
                         )
                     )
                     t_label = "Load kW" if target_col == "load_kw" else "Solar PV kW"
@@ -293,7 +323,7 @@ def render_forecast_sim_page(ctx: AppContext) -> None:
         d1, d2, d3, d4 = st.columns(4)
         d1.metric(
             bi(lg, "Proposed Self-Sufficiency", "Autonomie Proposée", "الاكتفاء الذاتي المقترح"),
-            f"{sim_kpis['self_sufficiency_pct']:.1f}%",
+            f"{sim_kpis['self_sufficiency_pct']:.1f} %",
             delta=f"{sim_kpis['self_sufficiency_pct'] - bk['self_sufficiency_pct']:+.1f}% vs Baseline",
         )
         imp_delta_pct = (
@@ -301,7 +331,7 @@ def render_forecast_sim_page(ctx: AppContext) -> None:
         )
         d2.metric(
             bi(lg, "Proposed Grid Import", "Import Réseau Proposé", "استيراد الشبكة المقترح"),
-            f"{sim_kpis['grid_import_kwh']:,.0f} kWh",
+            f"{format_compact_number(sim_kpis['grid_import_kwh'], 1)} kWh",
             delta=f"{imp_delta_pct:+.1f}% vs Baseline",
             delta_color="inverse",
         )
@@ -313,7 +343,7 @@ def render_forecast_sim_page(ctx: AppContext) -> None:
         )
         d4.metric(
             bi(lg, "Proposed Window Savings", "Économies Période", "الوفورات المالية المقترحة"),
-            f"{sim_kpis['net_savings']:,.0f} {sym}",
+            f"{format_compact_number(sim_kpis['net_savings'], 1)} {sym}",
             delta=f"{sim_kpis['net_savings'] - bk['net_savings']:+,.0f} {sym}",
         )
 

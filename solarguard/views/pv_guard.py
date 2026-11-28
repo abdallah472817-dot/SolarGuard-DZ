@@ -13,9 +13,11 @@ from solarguard.charts import (
 )
 from solarguard.config import bi
 from solarguard.ui import AppContext, cached_detect_anomalies, render_page_banner, render_section_header
+from solarguard.ui.tokens import format_compact_number
 
 
 def render_pv_guard_page(ctx: AppContext) -> None:
+    """Render IEC 61724 PV physics waterfall, POA power curve, and SolarGuard fault diagnostics."""
     lg = ctx.lang
     render_page_banner(
         ctx,
@@ -74,11 +76,11 @@ def render_pv_guard_page(ctx: AppContext) -> None:
                 lg,
                 f"SolarGuard Status: **{asum['incident_count']} discrete operational incidents** detected across "
                 f"**{asum['flagged_hours']} flagged hours** • Estimated recoverable PV + excess load value: "
-                f"**{asum['financial_impact']:,.0f} {sym}**.",
+                f"**{format_compact_number(asum['financial_impact'], 1)} {sym}**.",
                 f"Statut SolarGuard : **{asum['incident_count']} incidents opérationnels** détectés sur "
-                f"**{asum['flagged_hours']} heures** • Impact financier estimé : **{asum['financial_impact']:,.0f} {sym}**.",
+                f"**{asum['flagged_hours']} heures** • Impact financier estimé : **{format_compact_number(asum['financial_impact'], 1)} {sym}**.",
                 f"حالة المراقبة الذكية: تم رصد **{asum['incident_count']} حوادث تشغيلية** عبر "
-                f"**{asum['flagged_hours']} ساعة** • الأثر المالي التقديري القابل للاسترجاع: **{asum['financial_impact']:,.0f} {sym}**.",
+                f"**{asum['flagged_hours']} ساعة** • الأثر المالي التقديري القابل للاسترجاع: **{format_compact_number(asum['financial_impact'], 1)} {sym}**.",
             )
         )
 
@@ -86,40 +88,68 @@ def render_pv_guard_page(ctx: AppContext) -> None:
     with m1:
         st.metric(
             bi(lg, "POA Insolation", "Irradiation POA", "الإشعاع الساقط (POA)"),
-            f"{k['poa_kwh_m2']:,.0f} kWh/m²",
-            delta=f"{k['performance_ratio_pct']:.1f}% PR",
+            f"{format_compact_number(k['poa_kwh_m2'], 1)} kWh/m²",
+            delta=f"+{k['performance_ratio_pct']:.1f}% PR",
+            help=bi(
+                lg,
+                "Cumulative plane-of-array solar irradiation received by the tilted PV modules.",
+                "Irradiation solaire cumulée reçue dans le plan des modules PV inclinés.",
+                "إجمالي الإشعاع الشمسي التراكمي الساقط على مستوى الألواح المائلة.",
+            ),
         )
     with m2:
         st.metric(
             bi(lg, "Specific Yield", "Productible Spécifique", "الإنتاجية النوعية"),
-            f"{k['specific_yield_kwh_kwp']:,.0f} kWh/kWp",
-            delta=f"{k['annualized_specific_yield']:,.0f} /yr eq.",
+            f"{format_compact_number(k['specific_yield_kwh_kwp'], 1)} kWh/kWp",
+            delta=f"+{k['annualized_specific_yield']:,.0f} kWh/kWp/yr",
+            help=bi(
+                lg,
+                "AC energy generated per kWp of installed DC nameplate solar capacity.",
+                "Énergie AC produite par kWc de puissance nominale installée.",
+                "الطاقة المتناوبة المنتجة لكل كيلوواط ذروة من القدرة الشمسية المركبة.",
+            ),
         )
     with m3:
+        temp_diff = k["avg_cell_temp_day_c"] - 25.0
         st.metric(
             bi(lg, "Daytime Cell Temp", "Temp. Cellule Jour", "حرارة الخلية نهاراً"),
             f"{k['avg_cell_temp_day_c']:.1f} °C",
-            delta=f"{k['avg_cell_temp_day_c'] - 25.0:+.1f} °C vs STC",
+            delta=f"{temp_diff:+.1f} °C vs STC",
             delta_color="inverse",
+            help=bi(
+                lg,
+                "Mean operating PV cell temperature during daylight hours relative to 25 °C STC.",
+                "Température moyenne des cellules PV de jour par rapport à la référence STC (25 °C).",
+                "متوسط درجة حرارة خلايا الألواح نهاراً مقارنة بظروف الاختبار القياسية (25 °C).",
+            ),
         )
     with m4:
         st.metric(
             bi(lg, "Mean Soiling Loss", "Perte Encrassement", "متوسط فاقد الغبار"),
-            f"{k['avg_soiling_pct']:.2f}%",
-            delta=bi(lg, "Sand / Dust index", "Indice Poussière", "مؤشر تراكم الرمال"),
-            delta_color="off",
+            f"{k['avg_soiling_pct']:.2f} %",
+            delta=f"-{k['avg_soiling_pct']:.2f}% dust derate",
+            help=bi(
+                lg,
+                "Optical transmittance loss due to Saharan dust & particulate accumulation on glass.",
+                "Perte optique liée au dépôt de sable et poussières sur le vitrage PV.",
+                "الفاقد البصري الناتج عن تراكم الغبار والرمال على سطح الألواح.",
+            ),
         )
     with m5:
         st.metric(
             bi(lg, "Recoverable PV Faults", "Pertes PV Récupérables", "فاقد الأعطال القابل للاسترجاع"),
-            f"{asum['recoverable_pv_kwh']:,.0f} kWh",
-            delta=bi(
-                lg,
-                f"{asum['incident_count']} incidents",
-                f"{asum['incident_count']} incidents",
-                f"{asum['incident_count']} حوادث",
+            f"{format_compact_number(asum['recoverable_pv_kwh'], 1)} kWh",
+            delta=(
+                f"-{asum['incident_count']} incidents"
+                if asum["incident_count"] > 0
+                else "+0 incidents"
             ),
-            delta_color="inverse" if asum["incident_count"] > 0 else "normal",
+            help=bi(
+                lg,
+                "Recoverable solar kWh lost during string dropouts, thermal clipping, or heavy soiling events.",
+                "Énergie solaire récupérable perdue lors de coupures de chaînes ou d'encrassement sévère.",
+                "الطاقة الشمسية القابلة للاسترجاع المفقودة بسبب انقطاع السلاسل أو الإشباع الحراري.",
+            ),
         )
 
     has_active_pv = ctx.pv_capacity_kwp > 0 and k["total_pv_kwh"] > 0
@@ -159,8 +189,8 @@ def render_pv_guard_page(ctx: AppContext) -> None:
                 st.caption(
                     bi(
                         lg,
-                        "Colored by PV cell temperature (°C); red diamonds mark SolarGuard-detected underperformance.",
-                        "Coloré par température cellule (°C) ; les losanges rouges indiquent les sous-performances détectées.",
+                        "Colored by PV cell temperature (°C); coral diamonds mark SolarGuard-detected underperformance.",
+                        "Coloré par température cellule (°C) ; les losanges corail indiquent les sous-performances détectées.",
                         "ملون حسب درجة حرارة الخلية (°C)؛ تشير المعينات الحمراء إلى نقاط الانخفاض المكتشفة آلياً.",
                     )
                 )

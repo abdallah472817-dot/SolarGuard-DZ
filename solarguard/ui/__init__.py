@@ -9,7 +9,13 @@ from typing import Any, Dict, Optional
 import pandas as pd
 import streamlit as st
 
-from solarguard.analytics import compute_executive_kpis, compute_period_deltas
+from solarguard.analytics import (
+    compute_executive_kpis,
+    compute_highlighted_bar_series,
+    compute_period_deltas,
+    compute_scenario_comparison,
+    compute_weekday_hour_heatmap,
+)
 from solarguard.anomaly import detect_energy_anomalies
 from solarguard.config import (
     FACILITY_PRESETS,
@@ -57,6 +63,11 @@ __all__ = [
     "cached_generate_telemetry",
     "cached_detect_anomalies",
     "cached_run_forecast",
+    "cached_bar_series",
+    "cached_weekday_hour_heatmap",
+    "cached_scenario_comparison",
+    "CATEGORY_CHANNEL_LABELS",
+    "GRANULARITY_LABELS",
     "build_sidebar_and_context",
 ]
 
@@ -137,6 +148,41 @@ def cached_run_forecast(
     horizon_hours: int,
 ) -> Dict[str, Any]:
     return run_energy_forecast(df=df, target_col=target_col, horizon_hours=horizon_hours)
+
+
+@st.cache_data(show_spinner=False)
+def cached_bar_series(
+    df: pd.DataFrame,
+    metric_col: str,
+    freq_key: str,
+) -> Dict[str, Any]:
+    return compute_highlighted_bar_series(df=df, metric_col=metric_col, freq_key=freq_key)
+
+
+@st.cache_data(show_spinner=False)
+def cached_weekday_hour_heatmap(
+    df: pd.DataFrame,
+    metric_col: str = "load_kw",
+) -> Dict[str, Any]:
+    return compute_weekday_hour_heatmap(df=df, metric_col=metric_col)
+
+
+@st.cache_data(show_spinner=False)
+def cached_scenario_comparison(
+    df: pd.DataFrame,
+    pv_capacity_kwp: float,
+    battery_capacity_kwh: float,
+    battery_max_kw: float,
+    tariff_key: str,
+) -> pd.DataFrame:
+    t_scheme = TARIFF_PROFILES.get(tariff_key, TARIFF_PROFILES["dz_sonelgaz_mt"])
+    return compute_scenario_comparison(
+        df=df,
+        pv_capacity_kwp=pv_capacity_kwp,
+        battery_capacity_kwh=battery_capacity_kwh,
+        battery_max_kw=battery_max_kw,
+        tariff=t_scheme,
+    )
 
 
 def build_sidebar_and_context() -> AppContext:

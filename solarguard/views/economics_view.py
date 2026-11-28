@@ -1,30 +1,41 @@
-"""Page 5: Financial ROI, Sonelgaz/C&I Tariff Billing Audit, LCOE, and 25-Year Cash Flow."""
+"""Page 5: Financial ROI, LCOE, Payback, PV+Battery vs Grid-Only Scenarios & 25-Yr Cash Flow."""
 
 from __future__ import annotations
 
 import streamlit as st
 
-from solarguard.charts import chart_cashflow_projection, chart_monthly_bills
+from solarguard.charts import (
+    chart_cashflow_projection,
+    chart_monthly_bills,
+    chart_scenario_comparison,
+)
 from solarguard.config import bi
 from solarguard.economics import compute_lifecycle_economics
-from solarguard.ui import AppContext, render_page_banner, render_section_header
+from solarguard.ui import (
+    AppContext,
+    cached_scenario_comparison,
+    render_page_banner,
+    render_section_header,
+)
+from solarguard.ui.tokens import format_compact_number
 
 
 def render_economics_page(ctx: AppContext) -> None:
+    """Render Financial ROI, LCOE, Payback, PV+Battery vs Grid-Only benchmark & 25-year cash flow."""
     lg = ctx.lang
     render_page_banner(
         ctx,
         page_title=bi(
             lg,
-            "Financial ROI, Tariff Billing Audit & 25-Year Lifecycle Cash Flow",
-            "Rentabilité Financière, Audit Tarifaire & Bilan Carbone 25 Ans",
-            "العائد على الاستثمار، التدقيق التعريفي والتدفقات النقدية لـ 25 سنة",
+            "Financial ROI, LCOE, Scenario Benchmark & 25-Year Cash Flow",
+            "Rentabilité Financière, LCOE, Scénarios PV+BESS vs Réseau & 25 Ans",
+            "العائد على الاستثمار، LCOE، مقارنة السيناريوهات والتدفقات النقدية لـ 25 سنة",
         ),
         subtitle=bi(
             lg,
-            "Complete CAPEX/OPEX modeling, Net Present Value (NPV), IRR, PV & Hybrid LCOE, payback horizon, and monthly bill audit.",
-            "Modélisation CAPEX/OPEX complète, VAN (NPV), TRI (IRR), LCOE PV & Hybride, temps de retour et facturation mensuelle.",
-            "نمذجة متكاملة للتكاليف الرأسمالية والتشغيلية، صافي القيمة الحالية (NPV)، معدل العائد الداخلي (IRR)، التكلفة المستوية للطاقة (LCOE) والفواتير الشهرية.",
+            "CAPEX/OPEX modeling, NPV, IRR, PV & Hybrid LCOE, payback horizon, PV+Battery vs Grid-Only benchmark, and monthly bill audit.",
+            "Modélisation CAPEX/OPEX, VAN (NPV), TRI (IRR), LCOE, temps de retour, comparatif PV+Batterie vs Réseau seul et facturation.",
+            "نمذجة CAPEX/OPEX، صافي القيمة الحالية (NPV)، معدل العائد (IRR)، التكلفة المستوية (LCOE) ومقارنة الألواح والبطاريات بالشبكة.",
         ),
     )
 
@@ -107,24 +118,22 @@ def render_economics_page(ctx: AppContext) -> None:
     k1, k2, k3, k4, k5, k6 = st.columns(6)
     k1.metric(
         bi(lg, "Net Initial CAPEX", "CAPEX Initial Net", "صافي الاستثمار الأولي"),
-        f"{econ['net_capex']:,.0f} {sym}",
-        delta=f"Yr-1 Sav: {econ['yr1_savings']:,.0f}",
+        f"{format_compact_number(econ['net_capex'], 1)} {sym}",
+        delta=f"+{format_compact_number(econ['yr1_savings'], 1)} {sym} Yr-1",
     )
     k2.metric(
         bi(lg, "25-Yr Net Present Value", "VAN (NPV 25 Ans)", "صافي القيمة الحالية (NPV)"),
-        f"{econ['npv']:,.0f} {sym}",
-        delta=bi(
-            lg,
-            "Value accretive" if econ["npv"] >= 0 else "Below hurdle rate",
-            "Créateur de valeur" if econ["npv"] >= 0 else "Sous le taux cible",
-            "استثمار مجدٍ اقتصادياً" if econ["npv"] >= 0 else "أقل من عائد الخصم",
-        ),
-        delta_color="normal" if econ["npv"] >= 0 else "inverse",
+        f"{format_compact_number(econ['npv'], 1)} {sym}",
+        delta="+Value accretive" if econ["npv"] >= 0 else "-Below hurdle",
     )
     k3.metric(
         bi(lg, "Internal Rate of Return", "TRI (IRR)", "معدل العائد الداخلي (IRR)"),
-        f"{econ['irr_pct']:.1f}%" if econ["irr_pct"] is not None else "N/A",
-        delta=f"vs {disc_rate:.1f}% WACC",
+        f"{econ['irr_pct']:.1f} %" if econ["irr_pct"] is not None else "N/A",
+        delta=(
+            f"{econ['irr_pct'] - disc_rate:+.1f}% vs WACC"
+            if econ["irr_pct"] is not None
+            else f"WACC {disc_rate:.1f}%"
+        ),
     )
     k4.metric(
         bi(lg, "Simple Payback", "Temps de Retour", "فترة الاسترداد البسيطة"),
@@ -139,7 +148,7 @@ def render_economics_page(ctx: AppContext) -> None:
     k5.metric(
         bi(lg, "PV Generation LCOE", "LCOE Solaire PV", "التكلفة المستوية للطاقة (LCOE)"),
         f"{econ['lcoe']:.2f} {sym}/kWh",
-        delta=f"PV+ESS: {econ['hybrid_lcoe']:.2f} {sym}",
+        delta=f"Hybrid: {econ['hybrid_lcoe']:.2f} {sym}/kWh",
         delta_color="off",
         help=bi(
             lg,
@@ -150,9 +159,49 @@ def render_economics_page(ctx: AppContext) -> None:
     )
     k6.metric(
         bi(lg, "25-Yr CO₂ Offset", "CO₂ Évité (25 Ans)", "خفض الكربون خلال 25 سنة"),
-        f"{econ['total_co2_tons_25yr']:,.0f} t",
-        delta=bi(lg, "Lifecycle clean yield", "Bilan cycle de vie", "حصيلة دورة الحياة النظيفة"),
+        f"{format_compact_number(econ['total_co2_tons_25yr'], 1)} t CO₂",
+        delta="+Lifecycle clean yield",
     )
+
+    # =========================================================================
+    # SCENARIO BENCHMARK: GRID-ONLY vs SOLAR PV ONLY vs SOLAR PV + BATTERY ESS
+    # =========================================================================
+    scenarios_df = cached_scenario_comparison(
+        df=ctx.df,
+        pv_capacity_kwp=ctx.pv_capacity_kwp,
+        battery_capacity_kwh=ctx.battery_capacity_kwh,
+        battery_max_kw=ctx.battery_max_kw,
+        tariff_key=t.key,
+    )
+    with st.container(border=True):
+        render_section_header(
+            bi(
+                lg,
+                "Architecture Scenario Benchmark: Grid-Only vs. Solar PV vs. PV + Battery ESS",
+                "Comparatif des Scénarios : Réseau Seul vs PV Seul vs PV + Batterie BESS",
+                "مقارنة السيناريوهات الهندسية: الشبكة فقط مقابل الألواح فقط مقابل الألواح والبطاريات",
+            )
+        )
+        st.caption(
+            bi(
+                lg,
+                "Side-by-side comparison of net electricity bill, self-sufficiency, peak grid demand, hybrid LCOE, and payback.",
+                "Comparaison directe de la facture nette, du taux d'autonomie, de la pointe réseau, du LCOE hybride et du temps de retour.",
+                "مقارنة مباشرة لصافي الفاتورة، الاكتفاء الذاتي، ذروة السحب من الشبكة، التكلفة المستوية وفترة الاسترداد.",
+            )
+        )
+        sc_chart_col, sc_tbl_col = st.columns([0.48, 0.52])
+        with sc_chart_col:
+            st.plotly_chart(chart_scenario_comparison(scenarios_df, sym), width="stretch")
+        with sc_tbl_col:
+            disp_sc = scenarios_df.rename(
+                columns={
+                    "Period Bill": f"Bill ({sym})",
+                    "Net Savings": f"Savings ({sym})",
+                    "Hybrid LCOE": f"LCOE ({sym}/kWh)",
+                }
+            )
+            st.dataframe(disp_sc, width="stretch", hide_index=True, height=285)
 
     col_cf, col_mb = st.columns([0.54, 0.46])
     with col_cf:

@@ -1,4 +1,4 @@
-"""Page 3: Electrical Load Profile, Load Duration Curve, ToU Breakdown, and FFT Harmonics."""
+"""Page 3: Electrical Load Profile, Weekday x Hour & Seasonal Heatmaps, LDC, ToU & FFT."""
 
 from __future__ import annotations
 
@@ -11,12 +11,21 @@ from solarguard.charts import (
     chart_load_duration_curve,
     chart_load_heatmap,
     chart_tou_breakdown,
+    chart_weekday_hour_heatmap,
 )
 from solarguard.config import bi
-from solarguard.ui import AppContext, render_page_banner, render_section_header
+from solarguard.ui import (
+    AppContext,
+    cached_weekday_hour_heatmap,
+    render_heatmap_stat_pills,
+    render_page_banner,
+    render_section_header,
+)
+from solarguard.ui.tokens import format_compact_number
 
 
 def render_load_grid_page(ctx: AppContext) -> None:
+    """Render Load Duration Curve, Weekday x Hour + Seasonal Heatmaps, Diurnal Bands, ToU & FFT."""
     lg = ctx.lang
     render_page_banner(
         ctx,
@@ -28,60 +37,79 @@ def render_load_grid_page(ctx: AppContext) -> None:
         ),
         subtitle=bi(
             lg,
-            "Load duration curve (LDC), 24h×12 seasonal heatmap, Algerian workweek/weekend diurnal bands, ToU energy mix & FFT cycles.",
-            "Monotone de charge (LDC), matrice horo-saisonnière 24h×12, postes horaires Sonelgaz/ToU et spectre FFT.",
-            "منحنى استمرارية الحمل (LDC)، الخريطة الحرارية الموسمية 24×12، أنماط أيام العمل والعطلة الجزائرية، فترات التعريفة وطيف فورييه (FFT).",
+            "Load duration curve (LDC), weekday×hour & 24h×12 heatmaps, Algerian workweek/weekend diurnal bands, ToU energy mix & FFT cycles.",
+            "Monotone de charge (LDC), matrices jour×heure et 24h×12, postes horaires Sonelgaz/ToU et spectre FFT.",
+            "منحنى استمرارية الحمل (LDC)، الخرائط الحرارية الأسبوعية والموسمية، أنماط أيام العمل والعطلة الجزائرية، فترات التعريفة وطيف فورييه (FFT).",
         ),
     )
 
     k = ctx.kpis
     diag = compute_load_diagnostics(ctx.df)
+    wh_stats = cached_weekday_hour_heatmap(ctx.df, metric_col="load_kw")
 
     c1, c2, c3, c4, c5 = st.columns(5)
     with c1:
         st.metric(
             bi(lg, "Peak Facility Demand", "Pointe Appelée Site", "ذروة الطلب الإجمالية"),
-            f"{k['peak_load_kw']:,.1f} kW",
-            delta=f"{k['peak_apparent_kva']:,.0f} kVA apparent",
-            delta_color="off",
+            f"{format_compact_number(k['peak_load_kw'], 1)} kW",
+            delta=f"+{format_compact_number(k['peak_apparent_kva'], 1)} kVA app.",
+            help=bi(
+                lg,
+                "Maximum 1-hour active electrical demand recorded at the facility main busbar.",
+                "Puissance active horaire maximale appelée sur le jeu de barres principal.",
+                "أقصى طلب كهربائي ساعي مسجل على القضبان الرئيسية للمنشأة.",
+            ),
         )
     with c2:
         st.metric(
             bi(lg, "Net Grid Peak", "Pointe Nette Réseau", "صافي ذروة الشبكة"),
-            f"{k['net_grid_peak_kw']:,.1f} kW",
-            delta=bi(
+            f"{format_compact_number(k['net_grid_peak_kw'], 1)} kW",
+            delta=f"+{k['peak_shaving_kw']:,.1f} kW shaved",
+            help=bi(
                 lg,
-                f"-{k['peak_shaving_kw']:,.1f} kW shaved",
-                f"-{k['peak_shaving_kw']:,.1f} kW écrêtés",
-                f"-{k['peak_shaving_kw']:,.1f} kW تقليص ذروة",
+                "Maximum power imported from Sonelgaz/utility grid after PV + Battery ESS peak shaving.",
+                "Puissance maximale soutirée au réseau après écrêtement par PV + Batterie BESS.",
+                "أقصى قدرة مستوردة من الشبكة بعد تقليص الذروة بواسطة الألواح والبطاريات.",
             ),
         )
     with c3:
         st.metric(
-            bi(lg, "Baseload (P10)", "Talon de Charge (P10)", "الحمل القاعدي (P10)"),
-            f"{k['baseload_p10_kw']:,.1f} kW",
-            delta=f"Avg {k['avg_load_kw']:,.1f} kW",
+            bi(lg, "After-18:00 Share", "Part après 18h00", "حصة المساء (>18:00)"),
+            f"{wh_stats['after_18_share_pct']:.1f} %",
+            delta=f"Peak {wh_stats['peak_hour_label']}",
             delta_color="off",
+            help=bi(
+                lg,
+                f"Share of total facility kWh consumed between 18:00 and 23:59 (Baseload P10: {k['baseload_p10_kw']:,.1f} kW).",
+                f"Part de la consommation totale entre 18h00 et 23h59 (Talon P10 : {k['baseload_p10_kw']:,.1f} kW).",
+                f"حصة الاستهلاك المسائي بين الساعة 18:00 ومنتصف الليل (الحمل القاعدي P10: {k['baseload_p10_kw']:,.1f} kW).",
+            ),
         )
     with c4:
         st.metric(
             bi(lg, "Load Factor", "Facteur de Charge", "معامل الحمل الكهربائي"),
-            f"{k['load_factor_pct']:.1f}%",
-            delta=bi(lg, "Avg / Peak ratio", "Ratio Moy. / Pointe", "نسبة المتوسط إلى الذروة"),
+            f"{k['load_factor_pct']:.1f} %",
+            delta=f"Avg {k['avg_load_kw']:,.1f} kW",
             delta_color="off",
+            help=bi(
+                lg,
+                "Ratio of mean load to peak load; higher values indicate steadier equipment utilization.",
+                "Rapport entre la puissance moyenne et la puissance de pointe.",
+                "نسبة متوسط الحمل إلى ذروة الحمل؛ تعكس القيم الأعلى انتظام تشغيل المعدات.",
+            ),
         )
     with c5:
         pf_val = k["avg_power_factor"]
         st.metric(
             bi(lg, "Mean Power Factor", "Facteur de Puissance", "متوسط معامل الاستطاعة"),
             f"{pf_val:.3f} cos φ",
-            delta=bi(
+            delta="+0.90 compliant" if pf_val >= 0.90 else "-0.90 penalty risk",
+            help=bi(
                 lg,
-                "Healthy ≥ 0.90" if pf_val >= 0.90 else "Reactive penalty risk (<0.90)",
-                "Conforme ≥ 0.90" if pf_val >= 0.90 else "Risque pénalité réactive (<0.90)",
-                "سليم ≥ 0.90" if pf_val >= 0.90 else "خطر غرامة الطاقة الردية (<0.90)",
+                "Mean cos φ across the billing period; Sonelgaz MT tariffs penalize cos φ below 0.90.",
+                "Facteur de puissance cos φ moyen ; pénalité réactive Sonelgaz MT sous 0,90.",
+                "متوسط معامل الاستطاعة cos φ؛ تطبق غرامات الطاقة الردية تحت عتبة 0.90.",
             ),
-            delta_color="normal" if pf_val >= 0.90 else "inverse",
         )
 
     r1_left, r1_right = st.columns(2)
@@ -90,20 +118,22 @@ def render_load_grid_page(ctx: AppContext) -> None:
             render_section_header(
                 bi(
                     lg,
-                    "24-Hour × Monthly Demand Intensity Heatmap",
-                    "Matrice Thermique Horaire × Mensuelle (kW)",
-                    "الخريطة الحرارية لكثافة الاستهلاك الساعي × الشهري (kW)",
+                    "Load Intensity Matrix (Weekday × Hour / Seasonal)",
+                    "Matrice Thermique de Charge (Jour × Heure / Saisonnière)",
+                    "مصفوفة كثافة الحمل الكهربائي (الأسبوعية / الموسمية)",
                 )
             )
-            st.caption(
-                bi(
-                    lg,
-                    "Reveals summer HVAC cooling peaks and industrial shift schedules across the year.",
-                    "Met en évidence les pointes de climatisation estivales et les horaires de postes industriels.",
-                    "تُبرز ذروات التكييف الصيفية وجداول نوبات التشغيل الصناعي على مدار أشهر السنة.",
-                )
+            hm_tab1, hm_tab2 = st.tabs(
+                [
+                    bi(lg, "📅 Weekday × Hour", "📅 Jour × Heure", "📅 أيام الأسبوع × الساعات"),
+                    bi(lg, "🌡️ 24h × Monthly", "🌡️ 24h × Mensuel", "🌡️ الساعات × الأشهر"),
+                ]
             )
-            st.plotly_chart(chart_load_heatmap(diag["heatmap_pivot"]), width="stretch")
+            with hm_tab1:
+                render_heatmap_stat_pills(wh_stats, lang=lg)
+                st.plotly_chart(chart_weekday_hour_heatmap(wh_stats, unit="kW"), width="stretch")
+            with hm_tab2:
+                st.plotly_chart(chart_load_heatmap(diag["heatmap_pivot"]), width="stretch")
 
     with r1_right:
         with st.container(border=True):
