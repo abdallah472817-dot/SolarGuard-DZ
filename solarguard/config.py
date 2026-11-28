@@ -396,23 +396,26 @@ TARIFF_PROFILES: Dict[str, TariffScheme] = {
     ),
 }
 
+from solarguard.ui.tokens import TOKENS
+
 # Algeria grid carbon intensity (kg CO2e per kWh) - natural gas combined/open cycle mix
 GRID_CO2_KG_PER_KWH: float = 0.548
 
-# Semantic color system for Executive Dark-Mode CleanTech UI
+# Semantic color system derived from centralized TOKENS (solarguard/ui/tokens.py)
 PALETTE = {
-    "pv": "#F59E0B",          # Solar Amber / Gold (Primary Accent)
-    "pv_light": "#FBBF24",    # Warm Solar Highlight
-    "load": "#06B6D4",        # CleanTech Cyan (Load / Telemetry)
-    "grid_import": "#F43F5E", # Coral / Rose Red (Grid Import)
-    "grid_export": "#10B981", # Clean Energy Emerald (Export / Savings)
-    "battery": "#10B981",     # ESS Storage Emerald
-    "cyan": "#22D3EE",        # Luminous Cyan Accent (SoC / Atlas)
-    "anomaly": "#EF4444",     # Fault Crimson
-    "warning": "#FB923C",     # Thermal / Dust Amber-Orange
-    "slate": "#F8FAFC",       # Primary Off-White Ink
-    "muted": "#94A3B8",       # Secondary Muted Slate Label
-    "gridline": "rgba(148, 163, 184, 0.14)",  # Crisp Dark-Mode Gridline
+    "pv": TOKENS.accent_lime,         # Primary Lime Accent (#B6F500)
+    "pv_light": "#D4FF4D",            # Bright Lime Highlight
+    "load": TOKENS.accent_cyan,       # CleanTech Cyan (#38BDF8)
+    "grid_import": TOKENS.negative,   # Negative / Grid Import Coral (#FF5A4F)
+    "grid_export": TOKENS.accent_emerald,  # Export Emerald (#34D399)
+    "battery": TOKENS.accent_emerald, # ESS Storage Emerald (#34D399)
+    "cyan": TOKENS.accent_cyan,       # Luminous Cyan Accent
+    "anomaly": TOKENS.negative,       # Anomaly / Z>3 Marker (#FF5A4F)
+    "warning": TOKENS.warning,        # Thermal / Dust Warning (#FB923C)
+    "bar_muted": TOKENS.bar_muted,    # Neutral Muted Bar (#2A2E26)
+    "slate": TOKENS.text_primary,     # Primary Crisp Off-White (#F2F4EE)
+    "muted": TOKENS.text_muted,       # Secondary Muted Gray (#8A9080)
+    "gridline": TOKENS.gridline,      # Subtle Gridline
 }
 
 
