@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Tuple
 import numpy as np
 import pandas as pd
 
@@ -93,7 +92,7 @@ def _compute_solar_irradiance_and_weather(
     timestamps: pd.DatetimeIndex,
     wilaya: WilayaProfile,
     rng: np.random.Generator,
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Compute realistic POA irradiance (W/m²), ambient temp (°C), wind (m/s), and cloud transmittance."""
     doy = timestamps.day_of_year.to_numpy(dtype=np.float64)
     hour = timestamps.hour.to_numpy(dtype=np.float64) + 0.5  # mid-hour solar evaluation
@@ -109,25 +108,25 @@ def _compute_solar_irradiance_and_weather(
     solar_time = hour + (wilaya.lon - 15.0) / 15.0 + eot_hours
     omega_rad = np.deg2rad(15.0 * (solar_time - 12.0))
 
-    sin_elev = (
-        np.sin(lat_rad) * np.sin(decl_rad)
-        + np.cos(lat_rad) * np.cos(decl_rad) * np.cos(omega_rad)
-    )
+    sin_elev = np.sin(lat_rad) * np.sin(decl_rad) + np.cos(lat_rad) * np.cos(decl_rad) * np.cos(omega_rad)
     sin_elev_pos = np.clip(sin_elev, 0.0, 1.0)
     daylight_mask = sin_elev > 0.02
 
     # Incidence angle on south-facing tilted plane (azimuth = 0 south in northern hemisphere)
     lat_minus_tilt = lat_rad - tilt_rad
-    cos_theta_poa = (
-        np.sin(lat_minus_tilt) * np.sin(decl_rad)
-        + np.cos(lat_minus_tilt) * np.cos(decl_rad) * np.cos(omega_rad)
+    cos_theta_poa = np.sin(lat_minus_tilt) * np.sin(decl_rad) + np.cos(lat_minus_tilt) * np.cos(decl_rad) * np.cos(
+        omega_rad
     )
     cos_theta_poa = np.where(daylight_mask, np.clip(cos_theta_poa, 0.0, 1.0), 0.0)
 
     # Extraterrestrial normal irradiance + Hottel/Air-Mass clear-sky atmospheric transmittance
     e_ext = 1361.0 * (1.0 + 0.033 * np.cos(2.0 * np.pi * doy / 365.0))
-    air_mass = np.where(daylight_mask, 1.0 / (sin_elev_pos + 0.15 * ((np.rad2deg( np.arcsin(sin_elev_pos) ) + 3.885) ** -1.253)), 38.0)
-    tau_beam = np.where(daylight_mask, 0.76 ** (air_mass ** 0.678), 0.0)
+    air_mass = np.where(
+        daylight_mask,
+        1.0 / (sin_elev_pos + 0.15 * ((np.rad2deg(np.arcsin(sin_elev_pos)) + 3.885) ** -1.253)),
+        38.0,
+    )
+    tau_beam = np.where(daylight_mask, 0.76 ** (air_mass**0.678), 0.0)
 
     dni_clear = e_ext * tau_beam
     dhi_clear = np.where(daylight_mask, 0.115 * e_ext * sin_elev_pos, 0.0)
@@ -157,7 +156,9 @@ def _compute_solar_irradiance_and_weather(
         rng.uniform(0.32, 0.78, size=n_days),
         rng.uniform(0.93, 1.02, size=n_days),
     )
-    hourly_cloud_jit = np.clip(daily_transmittance[day_idx] + rng.normal(0.0, 0.04, size=len(timestamps)), 0.18, 1.04)
+    hourly_cloud_jit = np.clip(
+        daily_transmittance[day_idx] + rng.normal(0.0, 0.04, size=len(timestamps)), 0.18, 1.04
+    )
     raw_poa = np.where(daylight_mask, poa_clear * hourly_cloud_jit, 0.0)
 
     # Scale so annualized POA matches wilaya GHI * tilt gain (~1.085)
@@ -192,10 +193,10 @@ def _simulate_load_profile(
     preset: FacilityPreset,
     temp_ambient_c: np.ndarray,
     rng: np.random.Generator,
-) -> Tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray]:
     """Generate realistic Algerian facility electrical load (kW) and power factor."""
     hour = timestamps.hour.to_numpy()
-    dow = timestamps.day_of_week.to_numpy()  # Monday=0 ... Friday=4, Saturday=5, Sunday=6
+    dow = timestamps.day_of_week.to_numpy()  # Monday=0 to Friday=4, Saturday=5, Sunday=6
     is_dz_weekend = (dow == 4) | (dow == 5)  # Friday & Saturday in Algeria
 
     span = preset.peak_load_kw - preset.base_load_kw
@@ -246,7 +247,9 @@ def _simulate_load_profile(
 
     # Power factor dips slightly during heavy inductive motor/HVAC load
     load_ratio = load_kw / max(preset.peak_load_kw, 1.0)
-    power_factor = np.clip(base_pf - 0.035 * load_ratio + rng.normal(0.0, 0.012, size=len(timestamps)), 0.79, 0.985)
+    power_factor = np.clip(
+        base_pf - 0.035 * load_ratio + rng.normal(0.0, 0.012, size=len(timestamps)), 0.79, 0.985
+    )
     return load_kw, power_factor
 
 
@@ -268,7 +271,9 @@ def generate_facility_telemetry(
     poa_wm2, temp_ambient_c, wind_speed_ms, _ = _compute_solar_irradiance_and_weather(timestamps, wilaya, rng)
 
     # Module cell temperature (NOCT = 45°C with wind convective cooling)
-    temp_cell_c = temp_ambient_c + ((45.0 - 20.0) / 800.0) * poa_wm2 * np.clip(1.08 - 0.04 * wind_speed_ms, 0.72, 1.05)
+    temp_cell_c = temp_ambient_c + ((45.0 - 20.0) / 800.0) * poa_wm2 * np.clip(
+        1.08 - 0.04 * wind_speed_ms, 0.72, 1.05
+    )
 
     # Theoretical STC power (kW)
     pv_stc_kw = preset.pv_capacity_kwp * (poa_wm2 / 1000.0)
@@ -308,7 +313,7 @@ def generate_facility_telemetry(
     fault_factor = np.ones(n, dtype=np.float64)
 
     if storm_end > storm_start:
-        daytime_storm = (poa_wm2[storm_start:storm_end] > 180.0)
+        daytime_storm = poa_wm2[storm_start:storm_end] > 180.0
         idx_slice = np.arange(storm_start, storm_end)[daytime_storm]
         fault_label[idx_slice] = "Sand/Dust Soiling Surge"
 

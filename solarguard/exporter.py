@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import html
 import io
-from datetime import datetime, timezone
-from typing import Any, Dict, Optional
-from fpdf import FPDF
+from datetime import UTC, datetime
+from typing import Any
+
 import pandas as pd
+from fpdf import FPDF
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
@@ -34,7 +35,7 @@ def _style_worksheet(ws: Any) -> None:
 
 def build_excel_audit_workbook(
     site_label: str,
-    kpis: Dict[str, Any],
+    kpis: dict[str, Any],
     monthly_df: pd.DataFrame,
     incidents_df: pd.DataFrame,
     cashflow_df: pd.DataFrame,
@@ -109,10 +110,17 @@ def build_sample_csv_template() -> bytes:
     """Generate a clean 48-hour CSV template for custom user uploads."""
     ts = pd.date_range("2026-06-01 00:00:00", periods=48, freq="1h")
     hr = ts.hour.to_numpy()
-    irr = (850.0 * pd.Series(hr).map(lambda h: max(0.0, float(__import__("math").sin(3.14159 * (h - 6) / 12))) if 6 <= h <= 18 else 0.0)).round(1)
+    irr = (
+        850.0
+        * pd.Series(hr).map(
+            lambda h: max(0.0, float(__import__("math").sin(3.14159 * (h - 6) / 12))) if 6 <= h <= 18 else 0.0
+        )
+    ).round(1)
     pv = (irr * 0.18).round(2)
     ld = (55.0 + 65.0 * pd.Series(hr).map(lambda h: 1.0 if 8 <= h <= 19 else 0.25)).round(2)
-    tamb = (24.0 + 5.5 * pd.Series(hr).map(lambda h: float(__import__("math").sin(3.14159 * (h - 8) / 12)))).round(1)
+    tamb = (24.0 + 5.5 * pd.Series(hr).map(lambda h: float(__import__("math").sin(3.14159 * (h - 8) / 12)))).round(
+        1
+    )
     tpl = pd.DataFrame(
         {
             "timestamp": ts.strftime("%Y-%m-%d %H:%M:%S"),
@@ -128,14 +136,14 @@ def build_sample_csv_template() -> bytes:
 def build_html_audit_report(
     site_label: str,
     wilaya_name: str,
-    kpis: Dict[str, Any],
-    econ: Dict[str, Any],
-    anom_summary: Dict[str, Any],
+    kpis: dict[str, Any],
+    econ: dict[str, Any],
+    anom_summary: dict[str, Any],
     incidents_df: pd.DataFrame,
     currency_symbol: str,
 ) -> str:
     """Generate a clean, printable standalone HTML Executive Energy Audit Report."""
-    gen_date = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    gen_date = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     safe_site = html.escape(str(site_label))
     safe_wilaya = html.escape(str(wilaya_name))
     safe_sym = html.escape(str(currency_symbol))
@@ -159,11 +167,7 @@ def build_html_audit_report(
         )
 
     irr_str = f"{econ['irr_pct']:.1f}%" if econ["irr_pct"] is not None else "N/A"
-    pb_str = (
-        f"{econ['simple_payback_yr']:.1f} yrs"
-        if econ["simple_payback_yr"] is not None
-        else "&gt;25 yrs"
-    )
+    pb_str = f"{econ['simple_payback_yr']:.1f} yrs" if econ["simple_payback_yr"] is not None else "&gt;25 yrs"
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -193,30 +197,30 @@ def build_html_audit_report(
       <h1>SolarGuard-DZ — Executive Energy &amp; PV Audit Report</h1>
       <div class="meta">Facility: <strong>{safe_site}</strong> | Climatic Zone: <strong>{safe_wilaya}</strong></div>
     </div>
-    <div class="meta">Generated: {gen_date}<br>Horizon: {kpis['hours']:,} hours</div>
+    <div class="meta">Generated: {gen_date}<br>Horizon: {kpis["hours"]:,} hours</div>
   </div>
 
   <h2>1. Energy Balance &amp; IEC 61724 PV Performance</h2>
   <div class="grid">
-    <div class="card"><div class="lbl">Solar PV Yield</div><div class="val">{kpis['total_pv_kwh']:,.0f} kWh</div></div>
-    <div class="card"><div class="lbl">Facility Demand</div><div class="val">{kpis['total_load_kwh']:,.0f} kWh</div></div>
-    <div class="card"><div class="lbl">Self-Sufficiency</div><div class="val">{kpis['self_sufficiency_pct']:.1f}%</div></div>
-    <div class="card"><div class="lbl">Performance Ratio</div><div class="val">{kpis['performance_ratio_pct']:.1f}%</div></div>
-    <div class="card"><div class="lbl">Specific Yield (Ann.)</div><div class="val">{kpis['annualized_specific_yield']:,.0f} kWh/kWp</div></div>
-    <div class="card"><div class="lbl">Peak Demand / Grid</div><div class="val">{kpis['peak_load_kw']:.1f} / {kpis['net_grid_peak_kw']:.1f} kW</div></div>
-    <div class="card"><div class="lbl">Load Factor / PF</div><div class="val">{kpis['load_factor_pct']:.1f}% / {kpis['avg_power_factor']:.2f}</div></div>
-    <div class="card"><div class="lbl">CO2 Avoided</div><div class="val">{kpis['co2_avoided_tons']:.1f} tCO2e</div></div>
+    <div class="card"><div class="lbl">Solar PV Yield</div><div class="val">{kpis["total_pv_kwh"]:,.0f} kWh</div></div>
+    <div class="card"><div class="lbl">Facility Demand</div><div class="val">{kpis["total_load_kwh"]:,.0f} kWh</div></div>
+    <div class="card"><div class="lbl">Self-Sufficiency</div><div class="val">{kpis["self_sufficiency_pct"]:.1f}%</div></div>
+    <div class="card"><div class="lbl">Performance Ratio</div><div class="val">{kpis["performance_ratio_pct"]:.1f}%</div></div>
+    <div class="card"><div class="lbl">Specific Yield (Ann.)</div><div class="val">{kpis["annualized_specific_yield"]:,.0f} kWh/kWp</div></div>
+    <div class="card"><div class="lbl">Peak Demand / Grid</div><div class="val">{kpis["peak_load_kw"]:.1f} / {kpis["net_grid_peak_kw"]:.1f} kW</div></div>
+    <div class="card"><div class="lbl">Load Factor / PF</div><div class="val">{kpis["load_factor_pct"]:.1f}% / {kpis["avg_power_factor"]:.2f}</div></div>
+    <div class="card"><div class="lbl">CO2 Avoided</div><div class="val">{kpis["co2_avoided_tons"]:.1f} tCO2e</div></div>
   </div>
 
   <h2>2. 25-Year Financial &amp; Tariff Assessment ({safe_sym})</h2>
   <div class="grid">
-    <div class="card"><div class="lbl">Net CAPEX</div><div class="val">{econ['net_capex']:,.0f} {safe_sym}</div></div>
-    <div class="card"><div class="lbl">Net Present Value</div><div class="val">{econ['npv']:,.0f} {safe_sym}</div></div>
+    <div class="card"><div class="lbl">Net CAPEX</div><div class="val">{econ["net_capex"]:,.0f} {safe_sym}</div></div>
+    <div class="card"><div class="lbl">Net Present Value</div><div class="val">{econ["npv"]:,.0f} {safe_sym}</div></div>
     <div class="card"><div class="lbl">Internal Rate of Return</div><div class="val">{irr_str}</div></div>
-    <div class="card"><div class="lbl">Simple Payback / PV LCOE</div><div class="val">{pb_str} | {econ['lcoe']:.2f} {safe_sym}/kWh</div></div>
+    <div class="card"><div class="lbl">Simple Payback / PV LCOE</div><div class="val">{pb_str} | {econ["lcoe"]:.2f} {safe_sym}/kWh</div></div>
   </div>
 
-  <h2>3. SolarGuard AI Fault &amp; Anomaly Log ({anom_summary['incident_count']} Incidents | {anom_summary['recoverable_pv_kwh']:,.0f} kWh Recoverable PV)</h2>
+  <h2>3. SolarGuard AI Fault &amp; Anomaly Log ({anom_summary["incident_count"]} Incidents | {anom_summary["recoverable_pv_kwh"]:,.0f} kWh Recoverable PV)</h2>
   <table>
     <thead>
       <tr><th>Start Time</th><th>Category</th><th>Severity</th><th>Hours</th><th>Energy Impact</th><th>Engineering Action</th></tr>
@@ -258,12 +262,12 @@ def _pdf_ascii_safe(text: Any) -> str:
 def build_pdf_audit_report(
     site_label: str,
     wilaya_name: str,
-    kpis: Dict[str, Any],
-    econ: Dict[str, Any],
-    anom_summary: Dict[str, Any],
+    kpis: dict[str, Any],
+    econ: dict[str, Any],
+    anom_summary: dict[str, Any],
     incidents_df: pd.DataFrame,
     currency_symbol: str,
-    scenarios_df: Optional[pd.DataFrame] = None,
+    scenarios_df: pd.DataFrame | None = None,
 ) -> bytes:
     """Generate a binary PDF Executive Energy Audit Report using fpdf2."""
     pdf = FPDF(orientation="P", unit="mm", format="A4")
@@ -279,13 +283,17 @@ def build_pdf_audit_report(
     pdf.set_xy(17, 13)
     pdf.set_font("Helvetica", "B", 14)
     pdf.set_text_color(242, 244, 238)
-    pdf.cell(0, 7, _pdf_ascii_safe("SolarGuard-DZ | Executive Energy & Solar PV Audit"), new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(
+        0, 7, _pdf_ascii_safe("SolarGuard-DZ | Executive Energy & Solar PV Audit"), new_x="LMARGIN", new_y="NEXT"
+    )
 
     pdf.set_x(17)
     pdf.set_font("Helvetica", "", 9)
     pdf.set_text_color(197, 201, 188)
-    gen_ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    meta_line = f"Site: {site_label}  |  Climate: {wilaya_name}  |  Window: {kpis['hours']:,}h  |  Generated: {gen_ts}"
+    gen_ts = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    meta_line = (
+        f"Site: {site_label}  |  Climate: {wilaya_name}  |  Window: {kpis['hours']:,}h  |  Generated: {gen_ts}"
+    )
     pdf.cell(0, 6, _pdf_ascii_safe(meta_line), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(7)
 
@@ -301,11 +309,36 @@ def build_pdf_audit_report(
 
     _section_title("1. Executive Energy KPIs & Signal Ledger")
     kpi_pairs = [
-        ("Solar PV AC Yield", f"{kpis['total_pv_kwh']:,.0f} kWh", "Facility Demand", f"{kpis['total_load_kwh']:,.0f} kWh"),
-        ("Self-Sufficiency", f"{kpis['self_sufficiency_pct']:.1f} %", "Self-Consumption", f"{kpis['self_consumption_pct']:.1f} %"),
-        ("Performance Ratio (PR)", f"{kpis['performance_ratio_pct']:.1f} %", "Capacity Factor", f"{kpis['capacity_factor_pct']:.1f} %"),
-        ("Load Factor", f"{kpis['load_factor_pct']:.1f} %", "Peak Load / Net Grid", f"{kpis['peak_load_kw']:.1f} / {kpis['net_grid_peak_kw']:.1f} kW"),
-        ("Period Net Savings", f"{kpis['net_savings']:,.0f} {sym}", "CO2 Avoided", f"{kpis['co2_avoided_tons']:,.1f} tCO2e"),
+        (
+            "Solar PV AC Yield",
+            f"{kpis['total_pv_kwh']:,.0f} kWh",
+            "Facility Demand",
+            f"{kpis['total_load_kwh']:,.0f} kWh",
+        ),
+        (
+            "Self-Sufficiency",
+            f"{kpis['self_sufficiency_pct']:.1f} %",
+            "Self-Consumption",
+            f"{kpis['self_consumption_pct']:.1f} %",
+        ),
+        (
+            "Performance Ratio (PR)",
+            f"{kpis['performance_ratio_pct']:.1f} %",
+            "Capacity Factor",
+            f"{kpis['capacity_factor_pct']:.1f} %",
+        ),
+        (
+            "Load Factor",
+            f"{kpis['load_factor_pct']:.1f} %",
+            "Peak Load / Net Grid",
+            f"{kpis['peak_load_kw']:.1f} / {kpis['net_grid_peak_kw']:.1f} kW",
+        ),
+        (
+            "Period Net Savings",
+            f"{kpis['net_savings']:,.0f} {sym}",
+            "CO2 Avoided",
+            f"{kpis['co2_avoided_tons']:,.1f} tCO2e",
+        ),
     ]
     pdf.set_font("Helvetica", "", 9)
     for l1, v1, l2, v2 in kpi_pairs:
@@ -325,7 +358,12 @@ def build_pdf_audit_report(
     fin_pairs = [
         ("Net Initial CAPEX", f"{econ['net_capex']:,.0f} {sym}", "25-Yr NPV", f"{econ['npv']:,.0f} {sym}"),
         ("Internal Rate of Return", irr_txt, "Simple Payback", pb_txt),
-        ("Pure Solar PV LCOE", f"{econ['lcoe']:.2f} {sym}/kWh", "Hybrid PV+ESS LCOE", f"{econ['hybrid_lcoe']:.2f} {sym}/kWh"),
+        (
+            "Pure Solar PV LCOE",
+            f"{econ['lcoe']:.2f} {sym}/kWh",
+            "Hybrid PV+ESS LCOE",
+            f"{econ['hybrid_lcoe']:.2f} {sym}/kWh",
+        ),
     ]
     for l1, v1, l2, v2 in fin_pairs:
         pdf.set_font("Helvetica", "B", 8.5)
@@ -361,7 +399,9 @@ def build_pdf_audit_report(
             pdf.cell(22, 5.8, f"{float(srow['Self-Sufficiency (%)']):.1f}%", border=1)
             pdf.cell(22, 5.8, f"{float(srow['Peak Grid (kW)']):.1f}", border=1)
             pdf.cell(30, 5.8, f"{float(srow['Period Bill']):,.0f}", border=1)
-            pdf.cell(26, 5.8, _pdf_ascii_safe(f"{srow['Payback (yr)']} yr"), border=1, new_x="LMARGIN", new_y="NEXT")
+            pdf.cell(
+                26, 5.8, _pdf_ascii_safe(f"{srow['Payback (yr)']} yr"), border=1, new_x="LMARGIN", new_y="NEXT"
+            )
         pdf.ln(4)
 
     _section_title(
@@ -382,9 +422,23 @@ def build_pdf_audit_report(
             pdf.cell(20, 5.6, _pdf_ascii_safe(r["Severity"]), border=1)
             pdf.cell(16, 5.6, f"{int(r['Flagged Hours'])}h", border=1)
             pdf.cell(26, 5.6, f"{float(r['Impact (kWh)']):,.1f}", border=1)
-            pdf.cell(42, 5.6, _pdf_ascii_safe(str(r["Recommended Action"])[:24]), border=1, new_x="LMARGIN", new_y="NEXT")
+            pdf.cell(
+                42,
+                5.6,
+                _pdf_ascii_safe(str(r["Recommended Action"])[:24]),
+                border=1,
+                new_x="LMARGIN",
+                new_y="NEXT",
+            )
     else:
         pdf.set_font("Helvetica", "", 8.5)
-        pdf.cell(190, 6, "No critical anomalies detected in the analyzed telemetry window.", border=1, new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(
+            190,
+            6,
+            "No critical anomalies detected in the analyzed telemetry window.",
+            border=1,
+            new_x="LMARGIN",
+            new_y="NEXT",
+        )
 
     return bytes(pdf.output())

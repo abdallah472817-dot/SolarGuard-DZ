@@ -139,11 +139,7 @@ def render_pv_guard_page(ctx: AppContext) -> None:
         st.metric(
             bi(lg, "Recoverable PV Faults", "Pertes PV Récupérables", "فاقد الأعطال القابل للاسترجاع"),
             f"{format_compact_number(asum['recoverable_pv_kwh'], 1)} kWh",
-            delta=(
-                f"-{asum['incident_count']} incidents"
-                if asum["incident_count"] > 0
-                else "+0 incidents"
-            ),
+            delta=(f"-{asum['incident_count']} incidents" if asum["incident_count"] > 0 else "+0 incidents"),
             help=bi(
                 lg,
                 "Recoverable solar kWh lost during string dropouts, thermal clipping, or heavy soiling events.",

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
+
 import numpy as np
 import pandas as pd
 from scipy.fft import rfft, rfftfreq
@@ -86,8 +87,7 @@ def compute_monthly_billing_table(df: pd.DataFrame, tariff: TariffScheme) -> pd.
 
     monthly["month"] = monthly["timestamp"].dt.strftime("%Y-%m")
     monthly["baseline_bill"] = (
-        monthly["base_energy_cost"]
-        + monthly["peak_load_kw"] * tariff.demand_charge_per_kw_month * proration
+        monthly["base_energy_cost"] + monthly["peak_load_kw"] * tariff.demand_charge_per_kw_month * proration
     )
     monthly["solarguard_bill"] = (
         monthly["actual_import_cost"]
@@ -103,7 +103,7 @@ def compute_executive_kpis(
     pv_capacity_kwp: float,
     battery_capacity_kwh: float,
     tariff: TariffScheme,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Compute comprehensive IEC 61724 PV, electrical demand, carbon, and reconciled tariff KPIs."""
     n_hours = max(len(df), 1)
     scale_annual = 8760.0 / n_hours
@@ -117,14 +117,10 @@ def compute_executive_kpis(
     pv_to_batt_kwh = float(df["pv_to_battery_kw"].sum())
 
     self_sufficiency_pct = (
-        100.0 * max(0.0, total_load_kwh - grid_import_kwh) / total_load_kwh
-        if total_load_kwh > 0
-        else 0.0
+        100.0 * max(0.0, total_load_kwh - grid_import_kwh) / total_load_kwh if total_load_kwh > 0 else 0.0
     )
     self_consumption_pct = (
-        100.0 * min(total_pv_kwh, direct_pv_kwh + pv_to_batt_kwh) / total_pv_kwh
-        if total_pv_kwh > 0
-        else 0.0
+        100.0 * min(total_pv_kwh, direct_pv_kwh + pv_to_batt_kwh) / total_pv_kwh if total_pv_kwh > 0 else 0.0
     )
 
     poa_kwh_m2 = float(df["irradiance_wm2"].sum()) / 1000.0
@@ -138,9 +134,7 @@ def compute_executive_kpis(
     else:
         performance_ratio_pct = 0.0
 
-    capacity_factor_pct = (
-        100.0 * total_pv_kwh / (eff_kwp * n_hours) if has_pv else 0.0
-    )
+    capacity_factor_pct = 100.0 * total_pv_kwh / (eff_kwp * n_hours) if has_pv else 0.0
 
     peak_load_kw = float(df["load_kw"].max()) if len(df) else 0.0
     avg_load_kw = float(df["load_kw"].mean()) if len(df) else 0.0
@@ -154,7 +148,9 @@ def compute_executive_kpis(
     monthly_bills = compute_monthly_billing_table(df, tariff)
     baseline_bill = float(monthly_bills["baseline_bill"].sum())
     actual_net_bill = float(monthly_bills["solarguard_bill"].sum())
-    export_revenue = float(monthly_bills["export_credit"].sum()) if "export_credit" in monthly_bills.columns else 0.0
+    export_revenue = (
+        float(monthly_bills["export_credit"].sum()) if "export_credit" in monthly_bills.columns else 0.0
+    )
     net_savings = baseline_bill - actual_net_bill
     savings_pct = 100.0 * net_savings / baseline_bill if baseline_bill > 0 else 0.0
 
@@ -184,14 +180,14 @@ def compute_executive_kpis(
         / spark_df["load_kwh"].replace(0, np.nan)
     ).fillna(0.0)
     spark_pr = (
-        (100.0 * (spark_df["pv_kwh"] / eff_kwp) / spark_df["poa"].replace(0, np.nan))
-        .clip(0.0, 100.0)
-        .fillna(0.0)
+        (100.0 * (spark_df["pv_kwh"] / eff_kwp) / spark_df["poa"].replace(0, np.nan)).clip(0.0, 100.0).fillna(0.0)
         if has_pv
         else pd.Series(0.0, index=spark_df.index)
     )
     spark_displaced = (spark_df["load_kwh"] - spark_df["imp_kwh"]).clip(lower=0.0) + spark_df["exp_kwh"]
-    spark_sav = (spark_df["load_kwh"] - spark_df["imp_kwh"]) * avg_rate + spark_df["exp_kwh"] * tariff.export_feed_in
+    spark_sav = (spark_df["load_kwh"] - spark_df["imp_kwh"]) * avg_rate + spark_df[
+        "exp_kwh"
+    ] * tariff.export_feed_in
     spark_co2 = (spark_displaced * GRID_CO2_KG_PER_KWH) / 1000.0
 
     return {
@@ -273,7 +269,7 @@ def compute_pv_loss_waterfall(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["stage", "kwh", "share_pct", "measure"])
 
 
-def compute_load_diagnostics(df: pd.DataFrame) -> Dict[str, Any]:
+def compute_load_diagnostics(df: pd.DataFrame) -> dict[str, Any]:
     """Compute Load Duration Curve, ordered ToU breakdown, 24x12 heatmap, diurnal bands, and FFT."""
     sorted_load = np.sort(df["load_kw"].to_numpy())[::-1]
     sorted_net_grid = np.sort(df["grid_import_kw"].to_numpy())[::-1]
@@ -308,12 +304,20 @@ def compute_load_diagnostics(df: pd.DataFrame) -> Dict[str, Any]:
         hour=df["timestamp"].dt.hour,
         month_num=df["timestamp"].dt.month,
     )
-    heatmap_pivot = hm_work.pivot_table(
-        index="month_num", columns="hour", values="load_kw", aggfunc="mean"
-    )
+    heatmap_pivot = hm_work.pivot_table(index="month_num", columns="hour", values="load_kw", aggfunc="mean")
     month_names = {
-        1: "Jan", 2: "Feb", 3: "Mar", 4: "Apr", 5: "May", 6: "Jun",
-        7: "Jul", 8: "Aug", 9: "Sep", 10: "Oct", 11: "Nov", 12: "Dec",
+        1: "Jan",
+        2: "Feb",
+        3: "Mar",
+        4: "Apr",
+        5: "May",
+        6: "Jun",
+        7: "Jul",
+        8: "Aug",
+        9: "Sep",
+        10: "Oct",
+        11: "Nov",
+        12: "Dec",
     }
     heatmap_pivot.index = [month_names.get(int(m), str(m)) for m in heatmap_pivot.index]
 
@@ -356,7 +360,7 @@ def compute_load_diagnostics(df: pd.DataFrame) -> Dict[str, Any]:
     }
 
 
-def recommend_optimal_sizing(df: pd.DataFrame, strategy: str = "balanced") -> Dict[str, float]:
+def recommend_optimal_sizing(df: pd.DataFrame, strategy: str = "balanced") -> dict[str, float]:
     """Compute prescriptive engineering PV + Battery ESS sizing from load & irradiance telemetry."""
     n_hours = max(len(df), 1)
     avg_daily_load_kwh = float(df["load_kw"].sum()) * (24.0 / n_hours)
@@ -366,7 +370,11 @@ def recommend_optimal_sizing(df: pd.DataFrame, strategy: str = "balanced") -> Di
 
     h = df["timestamp"].dt.hour
     evening_night_kwh_day = float(df.loc[(h >= 17) | (h < 7), "load_kw"].mean()) * 14.0
-    daytime_load_kw_p90 = float(df.loc[(h >= 8) & (h <= 16), "load_kw"].quantile(0.90)) if ((h >= 8) & (h <= 16)).any() else peak_load_kw
+    daytime_load_kw_p90 = (
+        float(df.loc[(h >= 8) & (h <= 16), "load_kw"].quantile(0.90))
+        if ((h >= 8) & (h <= 16)).any()
+        else peak_load_kw
+    )
 
     if strategy == "peak_shaving":
         rec_pv = (0.70 * avg_daily_load_kwh) / (avg_daily_psh * pr_est)
@@ -456,7 +464,7 @@ def compute_period_deltas(
     pv_capacity_kwp: float,
     battery_capacity_kwh: float,
     tariff: TariffScheme,
-) -> Dict[str, float]:
+) -> dict[str, float]:
     """Compute % deltas vs. preceding equal-length window (or 2nd-half vs 1st-half when full dataset)."""
     if len(df) < 8:
         return {"pv": 0.0, "load": 0.0, "autarky": 0.0, "pr": 0.0, "savings": 0.0, "co2": 0.0}
@@ -499,7 +507,7 @@ def compute_highlighted_bar_series(
     metric_col: str = "load_kw",
     freq_key: str = "1D",
     z_threshold: float = 3.0,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Aggregate metric by 1h/1D/1W/ME, locate maximum bar, % changes, and |z-score| > 3 outliers."""
     col = metric_col if metric_col in df.columns else "load_kw"
     agg_df = resample_energy_frame(df, freq_key)
@@ -522,7 +530,10 @@ def compute_highlighted_bar_series(
     raw_z = (raw_vals - float(np.mean(raw_vals))) / raw_std if raw_std > 1e-6 else np.zeros_like(raw_vals)
     hourly_z_flag = pd.Series(np.abs(raw_z) > z_threshold, index=df["timestamp"])
     bucket_has_hourly_z = (
-        hourly_z_flag.resample(freq_key).max().reindex(agg_df.set_index("timestamp").index, fill_value=False).to_numpy()
+        hourly_z_flag.resample(freq_key)
+        .max()
+        .reindex(agg_df.set_index("timestamp").index, fill_value=False)
+        .to_numpy()
         if freq_key != "1h"
         else (np.abs(raw_z) > z_threshold)
     )
@@ -577,7 +588,7 @@ def compute_highlighted_bar_series(
 def compute_weekday_hour_heatmap(
     df: pd.DataFrame,
     metric_col: str = "load_kw",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Compute Weekday (Mon-Sun) x Hour (0-23) intensity matrix, peak hour, and after-18:00 share."""
     col = metric_col if metric_col in df.columns else "load_kw"
     weekday_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]

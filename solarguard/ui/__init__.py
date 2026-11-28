@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import html
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
+
 import pandas as pd
 import streamlit as st
 
@@ -51,31 +52,35 @@ from solarguard.ui.theme import (
 )
 
 __all__ = [
+    "CATEGORY_CHANNEL_LABELS",
+    "GRANULARITY_LABELS",
     "AppContext",
+    "build_sidebar_and_context",
+    "cached_bar_series",
+    "cached_detect_anomalies",
+    "cached_generate_telemetry",
+    "cached_run_forecast",
+    "cached_scenario_comparison",
+    "cached_weekday_hour_heatmap",
     "inject_custom_css",
     "inject_rtl_css",
+    "render_heatmap_stat_pills",
+    "render_insight_card",
     "render_page_banner",
     "render_section_header",
     "render_sidebar_brand",
     "render_signal_ledger",
-    "render_insight_card",
-    "render_heatmap_stat_pills",
-    "cached_generate_telemetry",
-    "cached_detect_anomalies",
-    "cached_run_forecast",
-    "cached_bar_series",
-    "cached_weekday_hour_heatmap",
-    "cached_scenario_comparison",
-    "CATEGORY_CHANNEL_LABELS",
-    "GRANULARITY_LABELS",
-    "build_sidebar_and_context",
 ]
 
 WINDOW_PRESET_LABELS = {
     "Full Dataset": ("Full Dataset", "Jeu Complet", "كامل البيانات"),
     "Q1 (Jan–Mar)": ("Q1 (Jan–Mar)", "T1 (Jan–Mar)", "الربع 1 (يناير–مارس)"),
     "Q2 (Apr–Jun)": ("Q2 (Apr–Jun)", "T2 (Avr–Juin)", "الربع 2 (أبريل–يونيو)"),
-    "Q3 Peak Summer (Jul–Sep)": ("Q3 Peak Summer (Jul–Sep)", "T3 Été (Juil–Sep)", "الربع 3 ذروة الصيف (يوليو–سبتمبر)"),
+    "Q3 Peak Summer (Jul–Sep)": (
+        "Q3 Peak Summer (Jul–Sep)",
+        "T3 Été (Juil–Sep)",
+        "الربع 3 ذروة الصيف (يوليو–سبتمبر)",
+    ),
     "Q4 (Oct–Dec)": ("Q4 (Oct–Déc)", "T4 (Oct–Déc)", "الربع 4 (أكتوبر–ديسمبر)"),
     "Custom Date Range": ("Custom Date Range", "Plage Personnalisée", "نطاق زمني مخصص"),
 }
@@ -109,12 +114,12 @@ class AppContext:
     tariff: TariffScheme
     df: pd.DataFrame
     full_df: pd.DataFrame
-    kpis: Dict[str, Any]
+    kpis: dict[str, Any]
     is_custom_upload: bool
-    period_deltas: Dict[str, float] = None  # type: ignore[assignment]
+    period_deltas: dict[str, float] = None  # type: ignore[assignment]
     active_category: str = "load_kw"
     default_granularity: str = "1D"
-    validation: Optional[ValidationResult] = None
+    validation: ValidationResult | None = None
 
     def __post_init__(self) -> None:
         if self.period_deltas is None:
@@ -132,7 +137,7 @@ def cached_detect_anomalies(
     pv_kwp: float,
     contamination: float,
     avg_rate: float,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     return detect_energy_anomalies(
         df=df,
         pv_capacity_kwp=pv_kwp,
@@ -146,7 +151,7 @@ def cached_run_forecast(
     df: pd.DataFrame,
     target_col: str,
     horizon_hours: int,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     return run_energy_forecast(df=df, target_col=target_col, horizon_hours=horizon_hours)
 
 
@@ -155,7 +160,7 @@ def cached_bar_series(
     df: pd.DataFrame,
     metric_col: str,
     freq_key: str,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     return compute_highlighted_bar_series(df=df, metric_col=metric_col, freq_key=freq_key)
 
 
@@ -163,7 +168,7 @@ def cached_bar_series(
 def cached_weekday_hour_heatmap(
     df: pd.DataFrame,
     metric_col: str = "load_kw",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     return compute_weekday_hour_heatmap(df=df, metric_col=metric_col)
 
 
@@ -175,7 +180,7 @@ def cached_scenario_comparison(
     battery_max_kw: float,
     tariff_key: str,
 ) -> pd.DataFrame:
-    t_scheme = TARIFF_PROFILES.get(tariff_key, TARIFF_PROFILES["dz_sonelgaz_mt"])
+    t_scheme = TARIFF_PROFILES.get(tariff_key, TARIFF_PROFILES["sonelgaz_mt_tou"])
     return compute_scenario_comparison(
         df=df,
         pv_capacity_kwp=pv_capacity_kwp,
@@ -217,7 +222,7 @@ def build_sidebar_and_context() -> AppContext:
         )
 
         is_custom = False
-        validation_res: Optional[ValidationResult] = None
+        validation_res: ValidationResult | None = None
 
         if source_mode == "preset":
             preset_keys = list(FACILITY_PRESETS.keys())
@@ -240,7 +245,9 @@ def build_sidebar_and_context() -> AppContext:
                 ),
                 options=wilaya_keys,
                 index=default_w_idx,
-                format_func=lambda k: f"{WILAYAS_CATALOG[k].code} - {wilaya_display_name(WILAYAS_CATALOG[k], lang)}",
+                format_func=lambda k: (
+                    f"{WILAYAS_CATALOG[k].code} - {wilaya_display_name(WILAYAS_CATALOG[k], lang)}"
+                ),
                 key=f"sg_wilaya_{sel_preset_key}",
             )
 
@@ -266,7 +273,9 @@ def build_sidebar_and_context() -> AppContext:
             sel_wilaya = st.selectbox(
                 bi(lang, "Reference Wilaya Climate", "Wilaya de Référence", "الولاية المرجعية للمناخ"),
                 options=list(WILAYAS_CATALOG.keys()),
-                format_func=lambda k: f"{WILAYAS_CATALOG[k].code} - {wilaya_display_name(WILAYAS_CATALOG[k], lang)}",
+                format_func=lambda k: (
+                    f"{WILAYAS_CATALOG[k].code} - {wilaya_display_name(WILAYAS_CATALOG[k], lang)}"
+                ),
                 key="sg_upload_wilaya",
             )
 
@@ -275,7 +284,7 @@ def build_sidebar_and_context() -> AppContext:
                 try:
                     raw_df = read_uploaded_table(uploaded.getvalue(), uploaded.name)
                     auto_map = auto_detect_mapping(list(raw_df.columns))
-                    cols_with_none = [None] + list(raw_df.columns)
+                    cols_with_none = [None, *list(raw_df.columns)]
 
                     with st.expander(
                         bi(lang, "Column Mapping & Units", "Correspondance des Colonnes", "ربط الأعمدة والوحدات"),
@@ -289,21 +298,33 @@ def build_sidebar_and_context() -> AppContext:
                             else 0,
                         )
                         ld_col = st.selectbox(
-                            bi(lang, "Load / Consumption Column", "Colonne Consommation", "عمود الاستهلاك الكهربائي"),
+                            bi(
+                                lang,
+                                "Load / Consumption Column",
+                                "Colonne Consommation",
+                                "عمود الاستهلاك الكهربائي",
+                            ),
                             options=cols_with_none,
                             index=cols_with_none.index(auto_map["load_kw"])
                             if auto_map["load_kw"] in cols_with_none
                             else 0,
                         )
                         pv_col = st.selectbox(
-                            bi(lang, "Solar PV Power Column", "Colonne Production PV", "عمود إنتاج الطاقة الشمسية"),
+                            bi(
+                                lang, "Solar PV Power Column", "Colonne Production PV", "عمود إنتاج الطاقة الشمسية"
+                            ),
                             options=cols_with_none,
                             index=cols_with_none.index(auto_map["pv_ac_kw"])
                             if auto_map["pv_ac_kw"] in cols_with_none
                             else 0,
                         )
                         irr_col = st.selectbox(
-                            bi(lang, "Irradiance (W/m²) Column", "Colonne Irradiance (W/m²)", "عمود الإشعاع الشمسي (W/m²)"),
+                            bi(
+                                lang,
+                                "Irradiance (W/m²) Column",
+                                "Colonne Irradiance (W/m²)",
+                                "عمود الإشعاع الشمسي (W/m²)",
+                            ),
                             options=cols_with_none,
                             index=cols_with_none.index(auto_map["irradiance_wm2"])
                             if auto_map["irradiance_wm2"] in cols_with_none
@@ -315,7 +336,12 @@ def build_sidebar_and_context() -> AppContext:
                         )
                         unit_mult = 0.001 if "W /" in unit_label else (1000.0 if "MW" in unit_label else 1.0)
                         user_kwp = st.number_input(
-                            bi(lang, "Installed PV (kWp, 0 = auto)", "PV Installé (kWc, 0 = auto)", "قدرة الألواح (kWp، 0 = تلقائي)"),
+                            bi(
+                                lang,
+                                "Installed PV (kWp, 0 = auto)",
+                                "PV Installé (kWc, 0 = auto)",
+                                "قدرة الألواح (kWp، 0 = تلقائي)",
+                            ),
                             min_value=0.0,
                             value=0.0,
                             step=10.0,
@@ -365,7 +391,7 @@ def build_sidebar_and_context() -> AppContext:
                             f"تم التحقق من {meta['hourly_rows']:,} سجل ساعي ({meta['completeness_pct']}% مكتمل).",
                         )
                     )
-                except Exception as exc:
+                except (ValueError, KeyError, TypeError, pd.errors.ParserError, OSError) as exc:
                     st.error(
                         bi(
                             lang,
@@ -375,7 +401,9 @@ def build_sidebar_and_context() -> AppContext:
                         )
                     )
                     full_df = cached_generate_telemetry("oran_industrial", sel_wilaya)
-                    site_label = bi(lang, "Oran Industrial Plant", "Usine Industrielle d'Oran", "المصنع الصناعي بوهران")
+                    site_label = bi(
+                        lang, "Oran Industrial Plant", "Usine Industrielle d'Oran", "المصنع الصناعي بوهران"
+                    )
                     sector_label = "Industrial Manufacturing"
                     pv_kwp = 250.0
                     batt_kwh = 300.0
@@ -415,7 +443,9 @@ def build_sidebar_and_context() -> AppContext:
                     )
                 )
                 full_df = cached_generate_telemetry("oran_industrial", sel_wilaya)
-                site_label = bi(lang, "Oran Industrial Plant", "Usine Industrielle d'Oran", "المصنع الصناعي بوهران")
+                site_label = bi(
+                    lang, "Oran Industrial Plant", "Usine Industrielle d'Oran", "المصنع الصناعي بوهران"
+                )
                 sector_label = "Industrial Manufacturing"
                 pv_kwp = 250.0
                 batt_kwh = 300.0

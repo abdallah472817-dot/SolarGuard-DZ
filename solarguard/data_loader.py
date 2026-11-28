@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import io
-from typing import Any, Dict, List, Optional, Tuple
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
 import numpy as np
 import pandas as pd
 
 from solarguard.data_generator import dispatch_microgrid_arrays
 
-COLUMN_ALIASES: Dict[str, Tuple[str, ...]] = {
+COLUMN_ALIASES: dict[str, Sequence[str]] = {
     "timestamp": (
         "timestamp",
         "datetime",
@@ -125,9 +127,9 @@ def _coerce_numeric_series(s: pd.Series) -> pd.Series:
     return pd.to_numeric(s, errors="coerce")
 
 
-def auto_detect_mapping(columns: list[str]) -> Dict[str, Optional[str]]:
+def auto_detect_mapping(columns: list[str]) -> dict[str, str | None]:
     """Suggest best-match raw column names for canonical SolarGuard fields."""
-    detected: Dict[str, Optional[str]] = {k: None for k in COLUMN_ALIASES}
+    detected: dict[str, str | None] = {k: None for k in COLUMN_ALIASES}
     used: set[str] = set()
     norm_cols = {col: col.lower().replace(" ", "_").replace("-", "_") for col in columns}
 
@@ -162,8 +164,8 @@ class ValidationResult:
     """Structured schema & data-quality validation summary for uploaded datasets."""
 
     is_valid: bool
-    errors: List[str]
-    warnings: List[str]
+    errors: list[str]
+    warnings: list[str]
     row_count: int
     valid_timestamp_count: int
     missing_pct: float
@@ -171,11 +173,11 @@ class ValidationResult:
 
 def validate_telemetry_dataframe(
     raw_df: pd.DataFrame,
-    mapping: Dict[str, Optional[str]],
+    mapping: dict[str, str | None] | None = None,
 ) -> ValidationResult:
     """Validate uploaded DataFrame schema, timestamps, and numeric channels with clear messages."""
-    errors: List[str] = []
-    warnings: List[str] = []
+    errors: list[str] = []
+    warnings: list[str] = []
 
     if raw_df is None or raw_df.empty:
         return ValidationResult(
@@ -186,6 +188,9 @@ def validate_telemetry_dataframe(
             valid_timestamp_count=0,
             missing_pct=100.0,
         )
+
+    if mapping is None:
+        mapping = auto_detect_mapping([str(c) for c in raw_df.columns])
 
     n_rows = len(raw_df)
     ts_col = mapping.get("timestamp")
@@ -213,7 +218,7 @@ def validate_telemetry_dataframe(
     pv_col = mapping.get("pv_ac_kw")
     numeric_candidates = [c for c in raw_df.columns if c != ts_col]
     has_any_numeric = False
-    missing_rates: List[float] = []
+    missing_rates: list[float] = []
 
     for col_name in filter(None, [ld_col, pv_col]):
         if col_name in raw_df.columns:
@@ -252,12 +257,12 @@ def validate_telemetry_dataframe(
 
 def normalize_custom_dataset(
     raw_df: pd.DataFrame,
-    mapping: Dict[str, Optional[str]],
+    mapping: dict[str, str | None],
     unit_multiplier: float = 1.0,
-    assumed_pv_kwp: Optional[float] = None,
+    assumed_pv_kwp: float | None = None,
     assumed_battery_kwh: float = 0.0,
     assumed_battery_kw: float = 0.0,
-) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Convert an arbitrary user DataFrame into canonical hourly SolarGuard telemetry."""
     if raw_df.empty:
         raise ValueError("Uploaded dataset is empty.")
@@ -282,7 +287,7 @@ def normalize_custom_dataset(
 
     work = work.sort_values("timestamp").drop_duplicates(subset=["timestamp"])
 
-    def _extract_numeric(key: str, scale: float = 1.0) -> Optional[pd.Series]:
+    def _extract_numeric(key: str, scale: float = 1.0) -> pd.Series | None:
         col = mapping.get(key)
         if col and col in work.columns:
             return _coerce_numeric_series(work[col]) * scale
@@ -371,12 +376,7 @@ def normalize_custom_dataset(
         tag_s = pd.Series("Normal", index=full_idx)
     else:
         resampled_num = (
-            indexed[num_cols]
-            .resample("1h")
-            .mean()
-            .interpolate(method="time", limit=12)
-            .bfill()
-            .ffill()
+            indexed[num_cols].resample("1h").mean().interpolate(method="time", limit=12).bfill().ffill()
         )
         if "event_tag" in indexed.columns:
             tag_s = indexed["event_tag"].resample("1h").first().fillna("Normal")
@@ -384,15 +384,12 @@ def normalize_custom_dataset(
             tag_s = pd.Series("Normal", index=resampled_num.index)
 
     df = resampled_num.reset_index().rename(columns={"index": "timestamp"})
-    n = len(df)
     hours = df["timestamp"].dt.hour.to_numpy()
     doy = df["timestamp"].dt.day_of_year.to_numpy()
 
     if "load_kw" not in df.columns:
         pv_peak = float(df["pv_ac_kw"].max()) if "pv_ac_kw" in df.columns else 50.0
-        df["load_kw"] = np.round(
-            0.22 * pv_peak + 0.35 * pv_peak * np.exp(-0.5 * ((hours - 13.0) / 4.0) ** 2), 3
-        )
+        df["load_kw"] = np.round(0.22 * pv_peak + 0.35 * pv_peak * np.exp(-0.5 * ((hours - 13.0) / 4.0) ** 2), 3)
 
     if "pv_ac_kw" not in df.columns:
         df["pv_ac_kw"] = 0.0

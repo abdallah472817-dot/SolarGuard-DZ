@@ -2,20 +2,21 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any
+
 import pandas as pd
 
 from solarguard.config import TariffScheme, bi
-from solarguard.ui.tokens import format_compact_number
+from solarguard.tokens import format_compact_number
 
 
 def compute_automated_insights(
-    kpis: Dict[str, Any],
-    wh_stats: Dict[str, Any],
-    bar_stats: Dict[str, Any],
+    kpis: dict[str, Any],
+    wh_stats: dict[str, Any],
+    bar_stats: dict[str, Any],
     currency_symbol: str,
     lang: str = "en",
-) -> List[Dict[str, str]]:
+) -> list[dict[str, str]]:
     """Compute structured, 100% data-derived insights from the active telemetry window."""
     peak_hr = wh_stats["peak_hour_label"]
     peak_day = wh_stats["peak_weekday"]
@@ -34,7 +35,7 @@ def compute_automated_insights(
     sav_str = format_compact_number(kpis["net_savings"], 1)
     co2_t = kpis["co2_avoided_tons"]
 
-    insights: List[Dict[str, str]] = [
+    insights: list[dict[str, str]] = [
         {
             "tag": bi(lang, "PEAK & EVENING LOAD", "POINTE & SOIRÉE", "ذروة الحمل والمساء"),
             "tone": "lime",
@@ -69,7 +70,7 @@ def compute_automated_insights(
     return insights
 
 
-def get_suggested_questions(lang: str = "en") -> List[str]:
+def get_suggested_questions(lang: str = "en") -> list[str]:
     """Return quick-select telemetry questions for the 'Ask About Data' panel."""
     return [
         bi(
@@ -102,9 +103,9 @@ def get_suggested_questions(lang: str = "en") -> List[str]:
 def answer_data_question(
     question: str,
     df: pd.DataFrame,
-    kpis: Dict[str, Any],
-    wh_stats: Dict[str, Any],
-    bar_stats: Dict[str, Any],
+    kpis: dict[str, Any],
+    wh_stats: dict[str, Any],
+    bar_stats: dict[str, Any],
     scenarios_df: pd.DataFrame,
     tariff: TariffScheme,
     lang: str = "en",
@@ -150,7 +151,20 @@ def answer_data_question(
             f"(**{bar_stats['max_pct_vs_mean']:+.1f}%** مقارنة بالمتوسط).",
         )
 
-    if any(tok in q for tok in ("scenario", "scénario", "grid-only", "battery", "batterie", "compare", "قارن", "سيناريو", "بطاري")):
+    if any(
+        tok in q
+        for tok in (
+            "scenario",
+            "scénario",
+            "grid-only",
+            "battery",
+            "batterie",
+            "compare",
+            "قارن",
+            "سيناريو",
+            "بطاري",
+        )
+    ):
         grid_row = scenarios_df.iloc[0]
         pv_row = scenarios_df.iloc[1]
         hyb_row = scenarios_df.iloc[2]
@@ -170,7 +184,22 @@ def answer_data_question(
             f"- **الألواح + البطاريات ({hyb_row['PV (kWp)']:,.0f} kWp + {hyb_row['Battery (kWh)']:,.0f} kWh):** الفاتورة **{hyb_row['Period Bill']:,.0f} {sym}** (**-{hyb_row['Savings (%)']:.1f}%**) | الاكتفاء **{hyb_row['Self-Sufficiency (%)']:.1f}%** | الاسترداد **{hyb_row['Payback (yr)']} سنة**.",
         )
 
-    if any(tok in q for tok in ("lcoe", "payback", "roi", "saving", "bill", "cost", "retour", "économ", "تكلفة", "استرداد", "وفر")):
+    if any(
+        tok in q
+        for tok in (
+            "lcoe",
+            "payback",
+            "roi",
+            "saving",
+            "bill",
+            "cost",
+            "retour",
+            "économ",
+            "تكلفة",
+            "استرداد",
+            "وفر",
+        )
+    ):
         hyb_row = scenarios_df.iloc[2]
         return bi(
             lang,

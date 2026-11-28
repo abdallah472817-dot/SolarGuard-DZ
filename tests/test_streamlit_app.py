@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+
 from streamlit.testing.v1 import AppTest
 
 ROOT_APP = Path(__file__).resolve().parent.parent / "app.py"
@@ -33,9 +34,30 @@ def test_app_entrypoint_language_and_sidebar_controls():
     at.selectbox(key="sg_window_preset").select("Q3 Peak Summer (Jul–Sep)").run()
     assert len(at.exception) == 0
 
+    # Exercise new Category & Granularity sidebar filters + Overview Ask-About-Data & Daily/Weekly/Monthly toggle
+    at.selectbox(key="sg_category_filter").select("pv_ac_kw").run()
+    assert len(at.exception) == 0
+
+    at.selectbox(key="sg_granularity_filter").select("1W").run()
+    assert len(at.exception) == 0
+
+    at.radio(key="ov_freq_radio").set_value("ME").run()
+    assert len(at.exception) == 0
+
+    at.text_input(key="ov_ask_custom").set_value("Compare PV + Battery ESS vs Grid-Only scenario").run()
+    assert len(at.exception) == 0
+
+    # Switch to Upload mode (empty state) and click 1-click Sample Data button
+    at.radio(key="sg_source_mode").set_value("upload").run()
+    assert len(at.exception) == 0
+    at.button(key="sg_load_sample_btn").click().run()
+    assert len(at.exception) == 0
+    assert len(at.metric) >= 6
+
 
 def _run_view_script():
     import streamlit as st
+
     from solarguard.ui import build_sidebar_and_context
     from solarguard.views.data_studio import render_data_studio_page
     from solarguard.views.economics_view import render_economics_page

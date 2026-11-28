@@ -190,7 +190,9 @@ def render_overview_page(ctx: AppContext) -> None:
                     "1h": bi(lg, "Hourly", "Horaire", "ساعي"),
                 }
                 freq_keys = list(freq_labels.keys())
-                default_idx = freq_keys.index(ctx.default_granularity) if ctx.default_granularity in freq_keys else 0
+                default_idx = (
+                    freq_keys.index(ctx.default_granularity) if ctx.default_granularity in freq_keys else 0
+                )
                 sel_freq = st.radio(
                     "Granularity",
                     options=freq_keys,
@@ -216,8 +218,18 @@ def render_overview_page(ctx: AppContext) -> None:
 
             tab_spot, tab_bal = st.tabs(
                 [
-                    bi(lg, "📊 Peak Spotlight & z>3 Outliers", "📊 Pic & Outliers z>3", "📊 إبراز القمة والشذوذ z>3"),
-                    bi(lg, "⚡ Multi-Channel Dispatch & SoC", "⚡ Bilan Multi-Flux & SoC", "⚡ توازن الطاقة وحالة البطارية"),
+                    bi(
+                        lg,
+                        "📊 Peak Spotlight & z>3 Outliers",
+                        "📊 Pic & Outliers z>3",
+                        "📊 إبراز القمة والشذوذ z>3",
+                    ),
+                    bi(
+                        lg,
+                        "⚡ Multi-Channel Dispatch & SoC",
+                        "⚡ Bilan Multi-Flux & SoC",
+                        "⚡ توازن الطاقة وحالة البطارية",
+                    ),
                 ]
             )
             with tab_spot:
@@ -293,7 +305,9 @@ def render_overview_page(ctx: AppContext) -> None:
                 custom_q = st.text_input(
                     bi(lg, "Or type a custom query", "Ou question libre", "أو اكتب سؤالاً مخصصاً"),
                     value="",
-                    placeholder=bi(lg, "e.g. LCOE, z-score, after 18:00", "ex: LCOE, pointe 18h", "مثال: ذروة 18:00، التكلفة"),
+                    placeholder=bi(
+                        lg, "e.g. LCOE, z-score, after 18:00", "ex: LCOE, pointe 18h", "مثال: ذروة 18:00، التكلفة"
+                    ),
                     key="ov_ask_custom",
                 )
 

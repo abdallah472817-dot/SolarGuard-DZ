@@ -41,8 +41,18 @@ def render_forecast_sim_page(ctx: AppContext) -> None:
 
     tab_fc, tab_sim = st.tabs(
         [
-            bi(lg, "🤖 ML Forecaster & 7-Day Baseline", "🤖 Prévision IA & Référence 7j", "🤖 التنبؤ الذكي وخط الأساس لـ 7 أيام"),
-            bi(lg, "🔋 PV + Battery ESS Sizing Lab", "🔋 Dimensionnement PV + Batterie", "🔋 مختبر تحجيم الألواح والبطاريات"),
+            bi(
+                lg,
+                "🤖 ML Forecaster & 7-Day Baseline",
+                "🤖 Prévision IA & Référence 7j",
+                "🤖 التنبؤ الذكي وخط الأساس لـ 7 أيام",
+            ),
+            bi(
+                lg,
+                "🔋 PV + Battery ESS Sizing Lab",
+                "🔋 Dimensionnement PV + Batterie",
+                "🔋 مختبر تحجيم الألواح والبطاريات",
+            ),
         ]
     )
 
@@ -90,7 +100,9 @@ def render_forecast_sim_page(ctx: AppContext) -> None:
             m = fc_res["metrics"]
             fut_df = fc_res["forecast_df"]
             total_fut_kwh = float(fut_df["forecast_p50"].sum())
-            base_fut_kwh = float(fut_df["baseline_p50"].sum()) if "baseline_p50" in fut_df.columns else total_fut_kwh
+            base_fut_kwh = (
+                float(fut_df["baseline_p50"].sum()) if "baseline_p50" in fut_df.columns else total_fut_kwh
+            )
             peak_fut_kw = float(fut_df["forecast_p50"].max())
 
             net_grid_fut = np.maximum(

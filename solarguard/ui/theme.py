@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import html
-from typing import TYPE_CHECKING, Any, Dict, List
+from typing import TYPE_CHECKING, Any
+
 import streamlit as st
 
 from solarguard.config import WILAYAS_CATALOG, bi, wilaya_display_name
@@ -665,7 +666,7 @@ def inject_rtl_css() -> None:
     st.markdown(ARABIC_RTL_CSS, unsafe_allow_html=True)
 
 
-def render_page_banner(ctx: "AppContext", page_title: str, subtitle: str) -> None:
+def render_page_banner(ctx: AppContext, page_title: str, subtitle: str) -> None:
     """Render top executive hero banner with Lime status pills and HTML escaping."""
     w = WILAYAS_CATALOG.get(ctx.wilaya_key, WILAYAS_CATALOG["Oran"])
     safe_title = html.escape(str(page_title))
@@ -718,7 +719,7 @@ def render_sidebar_brand(subtitle: str, lang: str = "en") -> None:
     )
 
 
-def render_signal_ledger(kpis: Dict[str, Any], lang: str = "en") -> None:
+def render_signal_ledger(kpis: dict[str, Any], lang: str = "en") -> None:
     """Render the structured Signal Ledger list (CF, Load Factor, Self-Consumption, PR, CO2)."""
     co2_str = format_compact_number(kpis["co2_avoided_tons"], 1)
     co2_bar = min(100.0, max(8.0, kpis["self_sufficiency_pct"]))
@@ -766,7 +767,7 @@ def render_signal_ledger(kpis: Dict[str, Any], lang: str = "en") -> None:
     st.markdown(f'<div class="sg-ledger">{rows_html}</div>', unsafe_allow_html=True)
 
 
-def render_insight_card(insights: List[Dict[str, str]]) -> None:
+def render_insight_card(insights: list[dict[str, str]]) -> None:
     """Render data-computed automated insight items with Lime & Coral accents."""
     items_html = ""
     for item in insights:
@@ -782,7 +783,7 @@ def render_insight_card(insights: List[Dict[str, str]]) -> None:
     st.markdown(f'<div class="sg-insight-list">{items_html}</div>', unsafe_allow_html=True)
 
 
-def render_heatmap_stat_pills(wh_stats: Dict[str, Any], lang: str = "en") -> None:
+def render_heatmap_stat_pills(wh_stats: dict[str, Any], lang: str = "en") -> None:
     """Render Peak Hour and After-18:00 Share badges above the Weekday x Hour heatmap."""
     pk_lbl = bi(lang, "Peak Window", "Créneau Pointe", "ساعة الذروة")
     ev_lbl = bi(lang, "After-18:00 Share", "Part après 18h00", "حصة ما بعد 18:00")
@@ -790,9 +791,9 @@ def render_heatmap_stat_pills(wh_stats: Dict[str, Any], lang: str = "en") -> Non
     st.markdown(
         f"""
         <div class="sg-pill-row" style="margin: 4px 0 6px 0;">
-            <span class="sg-pill sg-pill-lime">⚡ {html.escape(pk_lbl)}: <span class="sg-ltr">{html.escape(wh_stats['peak_weekday'])} {html.escape(wh_stats['peak_cell_hour_label'])} ({wh_stats['peak_kw']:,.1f} kW)</span></span>
-            <span class="sg-pill">🌙 {html.escape(ev_lbl)}: <span class="sg-ltr">{wh_stats['after_18_share_pct']:.1f}%</span></span>
-            <span class="sg-pill">☀️ {html.escape(day_lbl)}: <span class="sg-ltr">{wh_stats['daytime_share_pct']:.1f}%</span></span>
+            <span class="sg-pill sg-pill-lime">⚡ {html.escape(pk_lbl)}: <span class="sg-ltr">{html.escape(wh_stats["peak_weekday"])} {html.escape(wh_stats["peak_cell_hour_label"])} ({wh_stats["peak_kw"]:,.1f} kW)</span></span>
+            <span class="sg-pill">🌙 {html.escape(ev_lbl)}: <span class="sg-ltr">{wh_stats["after_18_share_pct"]:.1f}%</span></span>
+            <span class="sg-pill">☀️ {html.escape(day_lbl)}: <span class="sg-ltr">{wh_stats["daytime_share_pct"]:.1f}%</span></span>
         </div>
         """,
         unsafe_allow_html=True,

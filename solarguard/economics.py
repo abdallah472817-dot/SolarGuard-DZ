@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any
+
 import numpy as np
 import pandas as pd
 
@@ -10,7 +11,7 @@ from solarguard.analytics import compute_monthly_billing_table
 from solarguard.config import GRID_CO2_KG_PER_KWH, TariffScheme
 
 
-def _solve_irr_pct(cash_flows: np.ndarray) -> Optional[float]:
+def _solve_irr_pct(cash_flows: np.ndarray) -> float | None:
     """Compute Internal Rate of Return (%) via robust bisection + Newton polish on [-0.45, 3.00]."""
     if len(cash_flows) < 2 or cash_flows[0] >= 0 or np.sum(cash_flows) <= 0:
         return None
@@ -37,7 +38,7 @@ def _solve_irr_pct(cash_flows: np.ndarray) -> Optional[float]:
     return round(0.5 * (low + high) * 100.0, 2)
 
 
-def _interpolated_payback(cum_cf: np.ndarray) -> Optional[float]:
+def _interpolated_payback(cum_cf: np.ndarray) -> float | None:
     """Find fractional year where cumulative cash flow crosses zero."""
     pos_idx = np.where(cum_cf >= 0.0)[0]
     if len(pos_idx) == 0:
@@ -66,7 +67,7 @@ def compute_lifecycle_economics(
     degradation_pct_yr: float = 0.50,
     carbon_price_per_ton: float = 0.0,
     project_years: int = 25,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Evaluate 25-year CAPEX/OPEX cash flows, PV & Hybrid LCOE, NPV, IRR, Payback, and Carbon."""
     n_hours = max(len(df), 1)
     annual_scale = 8760.0 / n_hours
@@ -77,8 +78,7 @@ def compute_lifecycle_economics(
 
     yr1_pv_kwh = float(df["pv_ac_kw"].sum()) * annual_scale
     yr1_clean_kwh = (
-        float((df["direct_pv_kw"] + df["battery_to_load_kw"] + df["grid_export_kw"]).sum())
-        * annual_scale
+        float((df["direct_pv_kw"] + df["battery_to_load_kw"] + df["grid_export_kw"]).sum()) * annual_scale
     )
     yr1_co2_tons = (yr1_clean_kwh * GRID_CO2_KG_PER_KWH) / 1000.0
 

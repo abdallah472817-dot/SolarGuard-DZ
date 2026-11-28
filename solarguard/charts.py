@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from solarguard.config import PALETTE, WILAYAS_CATALOG, bi, wilaya_display_name, wilaya_zone_name
-from solarguard.ui.tokens import TEMPLATE_NAME, TOKENS, format_compact_number, format_energy_auto
+from solarguard.tokens import TEMPLATE_NAME, TOKENS, format_compact_number, format_energy_auto
 
 HOVER_STYLE = dict(
     bgcolor=TOKENS.card,
@@ -72,7 +73,7 @@ def _apply_solar_layout(
 
 
 def chart_highlighted_energy_bars(
-    bar_stats: Dict[str, Any],
+    bar_stats: dict[str, Any],
     series_title: str = "Energy",
 ) -> go.Figure:
     """Reference bar chart: muted gray bars, max bar highlighted in Lime (#B6F500), and |z| > 3 markers."""
@@ -175,7 +176,7 @@ def chart_highlighted_energy_bars(
     return fig
 
 
-def chart_energy_breakdown_donut(kpis: Dict[str, Any], lang: str = "en") -> go.Figure:
+def chart_energy_breakdown_donut(kpis: dict[str, Any], lang: str = "en") -> go.Figure:
     """Supply breakdown ring donut with formatted Total Facility Demand + Unit in center."""
     direct_pv = max(float(kpis["direct_pv_kwh"]), 0.0)
     batt_dis = max(float(kpis["batt_to_load_kwh"]), 0.0)
@@ -244,7 +245,7 @@ def chart_energy_breakdown_donut(kpis: Dict[str, Any], lang: str = "en") -> go.F
     return fig
 
 
-def chart_weekday_hour_heatmap(wh_stats: Dict[str, Any], unit: str = "kW") -> go.Figure:
+def chart_weekday_hour_heatmap(wh_stats: dict[str, Any], unit: str = "kW") -> go.Figure:
     """Weekday (Mon-Sun) x Hour (00-23h) demand heatmap with 18:00 evening marker."""
     piv = wh_stats["pivot_df"]
     x_labels = [f"{int(h):02d}:00" for h in piv.columns]
@@ -268,7 +269,9 @@ def chart_weekday_hour_heatmap(wh_stats: Dict[str, Any], unit: str = "kW") -> go
                 thickness=11,
                 outlinewidth=0,
             ),
-            hovertemplate="Day: <b>%{y}</b><br>Hour: <b>%{x}</b><br>Mean: <b>%{z:,.1f} " + unit + "</b><extra></extra>",
+            hovertemplate="Day: <b>%{y}</b><br>Hour: <b>%{x}</b><br>Mean: <b>%{z:,.1f} "
+            + unit
+            + "</b><extra></extra>",
         )
     )
     # Vertical visual guide at 18:00 evening tariff transition
@@ -442,7 +445,7 @@ def chart_energy_sankey(kpis: dict) -> go.Figure:
         "rgba(255, 90, 79, 0.32)",
     ]
 
-    triples = [(s, t, v, c) for s, t, v, c in zip(sources, targets, values, link_colors) if v > 0.5]
+    triples = [(s, t, v, c) for s, t, v, c in zip(sources, targets, values, link_colors, strict=True) if v > 0.5]
     if not triples:
         triples = [(1, 3, max(kpis["total_load_kwh"], 1.0), "rgba(255, 90, 79, 0.35)")]
 
@@ -506,9 +509,7 @@ def chart_algeria_solar_map(active_wilaya_key: str, lang: str = "en") -> go.Figu
             lat=mdf["lat"],
             lon=mdf["lon"],
             text=mdf["name"],
-            customdata=np.stack(
-                [mdf["ghi"], mdf["tilt"], mdf["zone"], mdf["soiling"], mdf["summer_c"]], axis=-1
-            ),
+            customdata=np.stack([mdf["ghi"], mdf["tilt"], mdf["zone"], mdf["soiling"], mdf["summer_c"]], axis=-1),
             hovertemplate=(
                 "<b>%{text}</b><br>"
                 "Zone: %{customdata[2]}<br>"
@@ -602,7 +603,7 @@ def chart_pv_waterfall(wf_df: pd.DataFrame) -> go.Figure:
             y=wf_df["kwh"].round(1).tolist(),
             text=[
                 f"{v:+,.0f} kWh<br>({p:+.1f}%)" if m == "relative" else f"{v:,.0f} kWh"
-                for v, p, m in zip(wf_df["kwh"], wf_df["share_pct"], wf_df["measure"])
+                for v, p, m in zip(wf_df["kwh"], wf_df["share_pct"], wf_df["measure"], strict=True)
             ],
             textposition="outside",
             textfont=dict(size=11, color=TOKENS.text_primary),

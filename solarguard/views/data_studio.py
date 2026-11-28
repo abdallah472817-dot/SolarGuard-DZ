@@ -277,9 +277,17 @@ def render_data_studio_page(ctx: AppContext) -> None:
                 f"Displaying {len(view_df):,} rows"
                 + ("" if only_anom else " (first 500 rows shown; use CSV download above for full export)."),
                 f"Affichage de {len(view_df):,} lignes"
-                + ("" if only_anom else " (500 premières lignes affichées ; utilisez l'export CSV complet ci-dessus)."),
+                + (
+                    ""
+                    if only_anom
+                    else " (500 premières lignes affichées ; utilisez l'export CSV complet ci-dessus)."
+                ),
                 f"يتم عرض {len(view_df):,} سطر"
-                + ("" if only_anom else " (أول 500 سطر للعرض السريع؛ استخدم زر تصدير CSV أعلاه لتحميل السجل الكامل)."),
+                + (
+                    ""
+                    if only_anom
+                    else " (أول 500 سطر للعرض السريع؛ استخدم زر تصدير CSV أعلاه لتحميل السجل الكامل)."
+                ),
             )
         )
         st.dataframe(view_df[display_cols], width="stretch", hide_index=True, height=340)

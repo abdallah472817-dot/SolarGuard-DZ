@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
+
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.inspection import permutation_importance
 from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
-
 
 FEATURE_NAMES = [
     "hour_sin",
@@ -91,7 +91,7 @@ def _compute_origin_anchors(
 
     global_mean = float(recent[target_col].mean())
     anchor_out = np.empty(len(query_timestamps), dtype=np.float64)
-    for i, (w, h) in enumerate(zip(q_wknd, q_h)):
+    for i, (w, h) in enumerate(zip(q_wknd, q_h, strict=True)):
         if (w, h) in by_h_wknd.index:
             anchor_out[i] = float(by_h_wknd.loc[(w, h)])
         elif h in by_h_only.index:
@@ -106,7 +106,7 @@ def run_energy_forecast(
     df: pd.DataFrame,
     target_col: str = "load_kw",
     horizon_hours: int = 72,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Train strictly causal quantile HistGradientBoosting models (P10, P50, P90), backtest & forecast."""
     work = df.sort_values("timestamp").reset_index(drop=True).copy()
     if len(work) > 2880:
@@ -234,17 +234,13 @@ def run_energy_forecast(
     tail_ref = y_train[-lag_period:]
     baseline_test = np.resize(tail_ref, holdout_n)
     baseline_mae = float(mean_absolute_error(y_test, baseline_test))
-    skill_pct = (
-        100.0 * (baseline_mae - mae) / baseline_mae if baseline_mae > 1e-6 else 0.0
-    )
+    skill_pct = 100.0 * (baseline_mae - mae) / baseline_mae if baseline_mae > 1e-6 else 0.0
 
     perm = permutation_importance(model_p50, X_test, y_test, n_repeats=4, random_state=42)
     imp_vals = np.maximum(perm.importances_mean, 0.0)
     imp_sum = imp_vals.sum()
     imp_norm = (
-        100.0 * imp_vals / imp_sum
-        if imp_sum > 0
-        else np.full(len(FEATURE_NAMES), 100.0 / len(FEATURE_NAMES))
+        100.0 * imp_vals / imp_sum if imp_sum > 0 else np.full(len(FEATURE_NAMES), 100.0 / len(FEATURE_NAMES))
     )
     importance_df = (
         pd.DataFrame({"feature": FEATURE_NAMES, "importance_pct": np.round(imp_norm, 2)})

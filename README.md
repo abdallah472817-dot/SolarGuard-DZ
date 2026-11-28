@@ -7,10 +7,11 @@
 ## Core Modules & Capabilities
 
 1. **Executive Overview & Algeria Solar Atlas (`Overview`)**
-   - Executive KPI strip with live sparklines: PV AC Yield, Facility Demand, Self-Sufficiency (Autarky %), IEC 61724 Performance Ratio (PR %), Net Bill Savings, and Avoided $\text{CO}_2$ (`0.548 kg CO2/kWh` gas-turbine grid factor).
-   - Multi-resolution (`Hourly`, `Daily`, `Weekly`, `Monthly`) Energy Balance & Battery State-of-Charge (SoC) interactive timeline.
-   - Conservation-accurate **Source-to-Sink Sankey Energy Flow** diagram.
-   - Vector **Algeria Solar Irradiation Atlas** across 12 Wilayas with GHI ($\text{kWh/m}^2/\text{yr}$), optimal tilt angle, ambient thermal profile, and dust/soiling risk.
+   - **Obsidian-Lime KPI Strip** (`#0B0C0A` / `#141613` / `#B6F500` / `#FF5A4F` / `Inter`) with compact number formatting (`1,234` / `12.5k` / `1.2M`), explicit units, `▲` lime / `▼` coral-red period-over-period delta pills, inline sparklines, and tooltips across all 6 KPIs.
+   - **Spotlight Energy Bar Chart** (`Daily` / `Weekly` / `Monthly` / `Hourly`) highlighting the peak bar in Lime (`#B6F500`) with `%` change tooltips and flagging `|z-score| > 3` outliers, paired with a multi-channel dispatch & Battery SoC timeline.
+   - **Supply Breakdown Donut** (total + unit in center) + **Signal Ledger** (`Capacity Factor`, `Load Factor`, `Self-Consumption`, `PR`, `CO₂ Avoided`).
+   - **`Weekday × Hour` Demand Heatmap** with `Peak Window` and `After-18:00 Share` pills, **Data-Driven Automated Insights**, and an interactive **"Ask About Data"** telemetry Q&A panel.
+   - Conservation-accurate **Source-to-Sink Sankey Energy Flow** diagram and **Algeria Solar Irradiation Atlas** across 12 Wilayas.
 
 2. **Solar PV Physics & SolarGuard AI Diagnostics (`PV Performance & Guard`)**
    - **PV Conversion & Loss Waterfall**: Reconciles Theoretical STC Yield $\rightarrow$ Module Thermal Derating ($-0.40\%/^\circ\text{C}$) $\rightarrow$ Saharan Sand/Dust Soiling $\rightarrow$ Wiring & Inverter Efficiency $\rightarrow$ Clipping & Faults $\rightarrow$ Net AC Yield.
@@ -24,16 +25,17 @@
    - **Time-of-Use (ToU)** tariff window breakdown (`Off-Peak`, `Shoulder`, `Evening Peak`) and **FFT Spectral Periodicity** analysis (`12h`, `24h`, `168h` harmonics).
 
 4. **ML Forecasting & Battery ESS Sizing Lab (`ML Forecast & ESS Sim`)**
-   - **Strictly Causal Probabilistic Forecaster**: Trains `HistGradientBoostingRegressor` quantile models (`P10`, `P50`, `P90`) with strictly pre-origin rolling/climatological features and astronomical clear-sky geometry (zero future holdout leakage) for 24h–168h ahead **Solar PV**, **Electrical Demand**, and **Joint Net Grid Import** forecasting (`R²`, `MAE`, `RMSE`, permutation importance).
+   - **Strictly Causal Probabilistic Forecaster + 7-Day Seasonal Baseline**: Trains `HistGradientBoostingRegressor` quantile models (`P10`, `P50`, `P90`) benchmarked against a causal **7-day (`168h`) seasonal-naive baseline** (`R²`, `MAE`, `RMSE`, skill vs 7-day baseline %, permutation importance) for 24h–168h ahead **Solar PV**, **Electrical Demand**, and **Joint Net Grid Import**.
    - **Prescriptive PV + Battery ESS Sizing & Dispatch Simulator**: Includes automatic engineering presets (*Balanced Self-Sufficiency*, *Peak Demand Shaving*, *Max Autarky / Near-Zero Export*) alongside manual controls for PV capacity ($\text{kWp}$), Battery storage ($\text{kWh}$), PCS power ($\text{kW}$), round-trip efficiency, and minimum SoC reserve.
 
-5. **Financial ROI, Tariff Audit & 25-Year Cash Flow (`Financial ROI & Carbon`)**
+5. **Financial ROI, Tariff Audit, Scenarios & 25-Year Cash Flow (`Financial ROI & Carbon`)**
    - Supports **Sonelgaz Medium-Voltage & Low-Voltage Time-of-Use tariffs (`DZD`)**, **USD (`$`)**, and **EUR (`€`)** with exact calendar-month proration reconciled across Executive KPIs and monthly bills.
-   - Computes **Net CAPEX**, **25-Year NPV**, **IRR (%)**, **Simple & Discounted Payback**, **Pure Solar PV LCOE** vs. **Hybrid PV+ESS LCOE**, Year-12 inverter/ESS refurbishment, and monthly billing comparison.
+   - Side-by-side **Architecture Scenario Benchmark** (`Grid-Only Baseline` vs. `Solar PV Only` vs. `Solar PV + Battery ESS`) alongside **Net CAPEX**, **25-Year NPV**, **IRR (%)**, **Simple & Discounted Payback**, **Pure Solar PV LCOE** vs. **Hybrid PV+ESS LCOE**, and monthly billing comparison.
 
-6. **Data Studio & 1-Click Audit Exports (`Data Studio & Export`)**
-   - Upload any custom **CSV** (`,` or `;` delimited, `.` or `,` decimals, sub-hourly, hourly, or **daily** logs with diurnal disaggregation, including **Load-Only `0 kWp`** facility meters) or **Excel (`.xlsx`)** dataset with automatic column mapping & unit scaling (`W`, `kW`, `MW`).
-   - Descriptive percentile statistics, Pearson correlation heatmap, SCADA row inspector, and 1-click exports:
+6. **Data Studio, Schema Validator & 1-Click Audit Exports (`Data Studio & Export`)**
+   - Upload any custom **CSV** or **Excel (`.xlsx`)** dataset with automatic column mapping, **schema & physics validator (`validate_telemetry_dataframe`)**, empty-state handling, and **1-click Sample Data** loader.
+   - Descriptive percentile statistics, Pearson correlation heatmap, SCADA row inspector, and 1-click exports (also available directly in the sidebar):
+     - **Binary Executive PDF Audit Report (`.pdf`)**
      - **Styled Multi-sheet Excel Audit Workbook (`.xlsx`)**
      - **Anomaly-Annotated Hourly CSV (`.csv`)**
      - **XSS-Safe Printable Executive HTML Report (`.html`)**

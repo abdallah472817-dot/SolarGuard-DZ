@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
+
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import IsolationForest
 
-
-RECOMMENDED_ACTIONS: Dict[str, str] = {
+RECOMMENDED_ACTIONS: dict[str, str] = {
     "PV String / Inverter Dropout": "Inspect DC combiner string fuses, MPPT voltage balance & inverter alarm logs.",
     "Heavy Dust / Sandstorm Soiling": "Trigger array panel cleaning cycle; verify soiling sensor transmittance.",
     "Inverter Thermal Derating": "Clean inverter heat-sink filters, check cabinet fans & ventilation clearance.",
@@ -28,7 +28,7 @@ def detect_energy_anomalies(
     pv_capacity_kwp: float,
     contamination: float = 0.025,
     avg_tariff_rate: float = 5.5,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Run hybrid physics-residual + IsolationForest anomaly detection on telemetry."""
     work = df.copy().reset_index(drop=True)
     n = len(work)
@@ -55,15 +55,9 @@ def detect_energy_anomalies(
     tcell = work["cell_temp_c"].to_numpy(dtype=np.float64)
     pv_actual = work["pv_ac_kw"].to_numpy(dtype=np.float64)
     load_actual = work["load_kw"].to_numpy(dtype=np.float64)
-    pf = (
-        work["power_factor"].to_numpy(dtype=np.float64)
-        if "power_factor" in work.columns
-        else np.full(n, 0.91)
-    )
+    pf = work["power_factor"].to_numpy(dtype=np.float64) if "power_factor" in work.columns else np.full(n, 0.91)
     soiling = (
-        work["soiling_loss_pct"].to_numpy(dtype=np.float64)
-        if "soiling_loss_pct" in work.columns
-        else np.zeros(n)
+        work["soiling_loss_pct"].to_numpy(dtype=np.float64) if "soiling_loss_pct" in work.columns else np.zeros(n)
     )
 
     has_pv_telemetry = (pv_capacity_kwp > 0.0) and (float(np.max(pv_actual)) > 0.01)
@@ -85,9 +79,7 @@ def detect_energy_anomalies(
         expected_pv_kw = np.minimum(expected_pv_kw, inv_ceil)
 
         pv_deficit_kw = np.where(irr > 160.0, np.maximum(expected_pv_kw - pv_actual, 0.0), 0.0)
-        pv_deficit_ratio = np.where(
-            expected_pv_kw > 2.0, pv_deficit_kw / np.maximum(expected_pv_kw, 1.0), 0.0
-        )
+        pv_deficit_ratio = np.where(expected_pv_kw > 2.0, pv_deficit_kw / np.maximum(expected_pv_kw, 1.0), 0.0)
     else:
         expected_pv_kw = np.zeros(n, dtype=np.float64)
         pv_deficit_kw = np.zeros(n, dtype=np.float64)
@@ -175,18 +167,14 @@ def detect_energy_anomalies(
     if not anom_rows.empty:
         anom_rows = anom_rows.sort_values(["anomaly_type", "timestamp"])
         anom_rows["gap_h"] = (
-            anom_rows.groupby("anomaly_type")["timestamp"]
-            .diff()
-            .dt.total_seconds()
-            .div(3600.0)
-            .fillna(999.0)
+            anom_rows.groupby("anomaly_type")["timestamp"].diff().dt.total_seconds().div(3600.0).fillna(999.0)
         )
         anom_rows["grp_id"] = (anom_rows["gap_h"] > 18.0).cumsum()
 
         mean_ld = float(work["load_kw"].mean())
         for (atype, _), grp in anom_rows.groupby(["anomaly_type", "grp_id"]):
             tot_impact = float(grp["energy_impact_kwh"].sum())
-            dur_h = int(len(grp))
+            dur_h = len(grp)
             max_score = float(grp["anomaly_score"].max())
             severity = "Critical" if (tot_impact > mean_ld * 1.5 or dur_h >= 8) else "Warning"
             incidents.append(
@@ -199,9 +187,7 @@ def detect_energy_anomalies(
                     "Impact (kWh)": round(tot_impact, 1),
                     "Est. Cost Impact": round(tot_impact * avg_tariff_rate, 1),
                     "Peak Score": round(max_score, 3),
-                    "Recommended Action": RECOMMENDED_ACTIONS.get(
-                        atype, "Inspect metering & SCADA telemetry."
-                    ),
+                    "Recommended Action": RECOMMENDED_ACTIONS.get(atype, "Inspect metering & SCADA telemetry."),
                 }
             )
 
@@ -219,7 +205,7 @@ def detect_energy_anomalies(
         "incidents_df": incidents_df,
         "summary": {
             "flagged_hours": int(is_anom.sum()),
-            "incident_count": int(len(incidents_df)),
+            "incident_count": len(incidents_df),
             "recoverable_pv_kwh": recov_pv_kwh,
             "excess_load_kwh": excess_ld_kwh,
             "financial_impact": (recov_pv_kwh + excess_ld_kwh) * avg_tariff_rate,

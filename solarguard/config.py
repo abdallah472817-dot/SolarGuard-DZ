@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Optional
+
+from solarguard.tokens import TOKENS
 
 
 @dataclass(frozen=True)
@@ -24,7 +25,7 @@ class WilayaProfile:
     zone_ar: str = ""
 
 
-WILAYAS_CATALOG: Dict[str, WilayaProfile] = {
+WILAYAS_CATALOG: dict[str, WilayaProfile] = {
     "Oran": WilayaProfile(
         code="31",
         name="Oran",
@@ -237,7 +238,7 @@ class FacilityPreset:
     label_ar: str = ""
 
 
-FACILITY_PRESETS: Dict[str, FacilityPreset] = {
+FACILITY_PRESETS: dict[str, FacilityPreset] = {
     "oran_industrial": FacilityPreset(
         key="oran_industrial",
         label_en="Oran Industrial Plant (250 kWp + 300 kWh ESS)",
@@ -323,17 +324,17 @@ class TariffScheme:
     name_fr: str
     currency: str
     symbol: str
-    off_peak_rate: float      # 22:30 - 06:00 (approx 23:00-06:00)
-    shoulder_rate: float      # 06:00 - 17:00 & 21:00 - 23:00
-    peak_rate: float          # 17:00 - 21:00
-    export_feed_in: float     # credit per kWh exported
+    off_peak_rate: float  # 22:30 - 06:00 (approx 23:00-06:00)
+    shoulder_rate: float  # 06:00 - 17:00 & 21:00 - 23:00
+    peak_rate: float  # 17:00 - 21:00
+    export_feed_in: float  # credit per kWh exported
     demand_charge_per_kw_month: float
     default_pv_capex_per_kwp: float
     default_ess_capex_per_kwh: float
     name_ar: str = ""
 
 
-TARIFF_PROFILES: Dict[str, TariffScheme] = {
+TARIFF_PROFILES: dict[str, TariffScheme] = {
     "sonelgaz_mt_tou": TariffScheme(
         key="sonelgaz_mt_tou",
         name_en="Sonelgaz Medium-Voltage ToU (DZD)",
@@ -396,30 +397,28 @@ TARIFF_PROFILES: Dict[str, TariffScheme] = {
     ),
 }
 
-from solarguard.ui.tokens import TOKENS
-
 # Algeria grid carbon intensity (kg CO2e per kWh) - natural gas combined/open cycle mix
 GRID_CO2_KG_PER_KWH: float = 0.548
 
 # Semantic color system derived from centralized TOKENS (solarguard/ui/tokens.py)
 PALETTE = {
-    "pv": TOKENS.accent_lime,         # Primary Lime Accent (#B6F500)
-    "pv_light": "#D4FF4D",            # Bright Lime Highlight
-    "load": TOKENS.accent_cyan,       # CleanTech Cyan (#38BDF8)
-    "grid_import": TOKENS.negative,   # Negative / Grid Import Coral (#FF5A4F)
+    "pv": TOKENS.accent_lime,  # Primary Lime Accent (#B6F500)
+    "pv_light": "#D4FF4D",  # Bright Lime Highlight
+    "load": TOKENS.accent_cyan,  # CleanTech Cyan (#38BDF8)
+    "grid_import": TOKENS.negative,  # Negative / Grid Import Coral (#FF5A4F)
     "grid_export": TOKENS.accent_emerald,  # Export Emerald (#34D399)
-    "battery": TOKENS.accent_emerald, # ESS Storage Emerald (#34D399)
-    "cyan": TOKENS.accent_cyan,       # Luminous Cyan Accent
-    "anomaly": TOKENS.negative,       # Anomaly / Z>3 Marker (#FF5A4F)
-    "warning": TOKENS.warning,        # Thermal / Dust Warning (#FB923C)
-    "bar_muted": TOKENS.bar_muted,    # Neutral Muted Bar (#2A2E26)
-    "slate": TOKENS.text_primary,     # Primary Crisp Off-White (#F2F4EE)
-    "muted": TOKENS.text_muted,       # Secondary Muted Gray (#8A9080)
-    "gridline": TOKENS.gridline,      # Subtle Gridline
+    "battery": TOKENS.accent_emerald,  # ESS Storage Emerald (#34D399)
+    "cyan": TOKENS.accent_cyan,  # Luminous Cyan Accent
+    "anomaly": TOKENS.negative,  # Anomaly / Z>3 Marker (#FF5A4F)
+    "warning": TOKENS.warning,  # Thermal / Dust Warning (#FB923C)
+    "bar_muted": TOKENS.bar_muted,  # Neutral Muted Bar (#2A2E26)
+    "slate": TOKENS.text_primary,  # Primary Crisp Off-White (#F2F4EE)
+    "muted": TOKENS.text_muted,  # Secondary Muted Gray (#8A9080)
+    "gridline": TOKENS.gridline,  # Subtle Gridline
 }
 
 
-TRANSLATIONS: Dict[str, Dict[str, str]] = {
+TRANSLATIONS: dict[str, dict[str, str]] = {
     "en": {
         "app_subtitle": "Energy Analytics, Solar PV Diagnostics & Microgrid Optimization",
         "nav_overview": "Executive Overview",
@@ -474,7 +473,7 @@ def tr(lang: str, key: str) -> str:
     return lang_dict.get(key, TRANSLATIONS["en"].get(key, key))
 
 
-def bi(lang: str, en_text: str, fr_text: str, ar_text: Optional[str] = None) -> str:
+def bi(lang: str, en_text: str, fr_text: str, ar_text: str | None = None) -> str:
     """Inline trilingual selector ('ar' -> Arabic, 'fr' -> French, otherwise English)."""
     if lang == "ar":
         return ar_text if ar_text is not None else en_text
