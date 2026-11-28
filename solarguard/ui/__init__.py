@@ -1,14 +1,15 @@
-"""Shared Streamlit UI context, caching wrappers, and trilingual (EN/FR/AR) sidebar orchestration."""
+"""Shared Streamlit UI context, caching wrappers, filters, sample-data loader, and exports."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 import html
-from typing import Any, Dict
+from pathlib import Path
+from typing import Any, Dict, Optional
 import pandas as pd
 import streamlit as st
 
-from solarguard.analytics import compute_executive_kpis
+from solarguard.analytics import compute_executive_kpis, compute_period_deltas
 from solarguard.anomaly import detect_energy_anomalies
 from solarguard.config import (
     FACILITY_PRESETS,
@@ -23,17 +24,24 @@ from solarguard.config import (
 )
 from solarguard.data_generator import generate_facility_telemetry
 from solarguard.data_loader import (
+    ValidationResult,
     auto_detect_mapping,
     normalize_custom_dataset,
     read_uploaded_table,
+    validate_telemetry_dataframe,
 )
+from solarguard.economics import compute_lifecycle_economics
+from solarguard.exporter import build_pdf_audit_report
 from solarguard.forecasting import run_energy_forecast
 from solarguard.ui.theme import (
     inject_custom_css,
     inject_rtl_css,
+    render_heatmap_stat_pills,
+    render_insight_card,
     render_page_banner,
     render_section_header,
     render_sidebar_brand,
+    render_signal_ledger,
 )
 
 __all__ = [
@@ -43,6 +51,9 @@ __all__ = [
     "render_page_banner",
     "render_section_header",
     "render_sidebar_brand",
+    "render_signal_ledger",
+    "render_insight_card",
+    "render_heatmap_stat_pills",
     "cached_generate_telemetry",
     "cached_detect_anomalies",
     "cached_run_forecast",
@@ -54,9 +65,25 @@ WINDOW_PRESET_LABELS = {
     "Q1 (Jan–Mar)": ("Q1 (Jan–Mar)", "T1 (Jan–Mar)", "الربع 1 (يناير–مارس)"),
     "Q2 (Apr–Jun)": ("Q2 (Apr–Jun)", "T2 (Avr–Juin)", "الربع 2 (أبريل–يونيو)"),
     "Q3 Peak Summer (Jul–Sep)": ("Q3 Peak Summer (Jul–Sep)", "T3 Été (Juil–Sep)", "الربع 3 ذروة الصيف (يوليو–سبتمبر)"),
-    "Q4 (Oct–Dec)": ("Q4 (Oct–Dec)", "T4 (Oct–Déc)", "الربع 4 (أكتوبر–ديسمبر)"),
+    "Q4 (Oct–Dec)": ("Q4 (Oct–Déc)", "T4 (Oct–Déc)", "الربع 4 (أكتوبر–ديسمبر)"),
     "Custom Date Range": ("Custom Date Range", "Plage Personnalisée", "نطاق زمني مخصص"),
 }
+
+CATEGORY_CHANNEL_LABELS = {
+    "load_kw": ("Facility Demand (Load)", "Demande Site (Charge)", "الحمل الكهربائي للمنشأة"),
+    "pv_ac_kw": ("Solar PV Generation", "Production Solaire PV", "إنتاج الطاقة الشمسية"),
+    "grid_import_kw": ("Net Grid Import", "Import Réseau Net", "صافي استيراد الشبكة"),
+    "battery_to_load_kw": ("Battery ESS Dispatch", "Décharge Batterie BESS", "تفريغ البطاريات"),
+}
+
+GRANULARITY_LABELS = {
+    "1D": ("Daily", "Journalier", "يومي"),
+    "1W": ("Weekly", "Hebdomadaire", "أسبوعي"),
+    "ME": ("Monthly", "Mensuel", "شهري"),
+    "1h": ("Hourly", "Horaire", "ساعي"),
+}
+
+SAMPLE_CSV_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "sample_solarguard_oran_2026.csv"
 
 
 @dataclass
@@ -73,6 +100,14 @@ class AppContext:
     full_df: pd.DataFrame
     kpis: Dict[str, Any]
     is_custom_upload: bool
+    period_deltas: Dict[str, float] = None  # type: ignore[assignment]
+    active_category: str = "load_kw"
+    default_granularity: str = "1D"
+    validation: Optional[ValidationResult] = None
+
+    def __post_init__(self) -> None:
+        if self.period_deltas is None:
+            self.period_deltas = {"pv": 0.0, "load": 0.0, "autarky": 0.0, "pr": 0.0, "savings": 0.0, "co2": 0.0}
 
 
 @st.cache_data(show_spinner=False)
@@ -105,7 +140,7 @@ def cached_run_forecast(
 
 
 def build_sidebar_and_context() -> AppContext:
-    """Render shared sidebar controls and return active dataset + computed KPIs."""
+    """Render global filters, sample-data loader, validator, and quick CSV/PDF exports."""
     with st.sidebar:
         active_lang_hint = st.session_state.get("sg_lang") or "en"
         render_sidebar_brand(tr(active_lang_hint, "app_subtitle"), lang=active_lang_hint)
@@ -136,10 +171,12 @@ def build_sidebar_and_context() -> AppContext:
         )
 
         is_custom = False
+        validation_res: Optional[ValidationResult] = None
+
         if source_mode == "preset":
             preset_keys = list(FACILITY_PRESETS.keys())
             sel_preset_key = st.selectbox(
-                bi(lang, "Facility Profile", "Profil du Site", "ملف المنشأة"),
+                bi(lang, "Site / Meter Profile", "Site / Compteur", "الموقع / العداد"),
                 options=preset_keys,
                 format_func=lambda k: preset_display_label(FACILITY_PRESETS[k], lang),
                 key="sg_preset_key",
@@ -173,13 +210,22 @@ def build_sidebar_and_context() -> AppContext:
                 type=["csv", "xlsx", "xls"],
                 key="sg_uploader",
             )
+            if st.button(
+                bi(lang, "⚡ Load Bundled Sample CSV", "⚡ Charger l'Exemple CSV", "⚡ تحميل البيانات النموذجية"),
+                key="sg_load_sample_btn",
+                width="stretch",
+            ):
+                st.session_state["_sg_use_bundled_sample"] = True
+
             sel_wilaya = st.selectbox(
                 bi(lang, "Reference Wilaya Climate", "Wilaya de Référence", "الولاية المرجعية للمناخ"),
                 options=list(WILAYAS_CATALOG.keys()),
                 format_func=lambda k: f"{WILAYAS_CATALOG[k].code} - {wilaya_display_name(WILAYAS_CATALOG[k], lang)}",
                 key="sg_upload_wilaya",
             )
+
             if uploaded is not None:
+                st.session_state["_sg_use_bundled_sample"] = False
                 try:
                     raw_df = read_uploaded_table(uploaded.getvalue(), uploaded.name)
                     auto_map = auto_detect_mapping(list(raw_df.columns))
@@ -244,6 +290,13 @@ def build_sidebar_and_context() -> AppContext:
                         "cell_temp_c": auto_map.get("cell_temp_c"),
                         "battery_soc_pct": auto_map.get("battery_soc_pct"),
                     }
+                    validation_res = validate_telemetry_dataframe(raw_df, user_map)
+                    if not validation_res.is_valid:
+                        raise ValueError(" ".join(validation_res.errors))
+
+                    for w_msg in validation_res.warnings[:2]:
+                        st.caption(f"⚠️ {w_msg}")
+
                     full_df, meta = normalize_custom_dataset(
                         raw_df=raw_df,
                         mapping=user_map,
@@ -261,18 +314,18 @@ def build_sidebar_and_context() -> AppContext:
                     st.success(
                         bi(
                             lang,
-                            f"Loaded {meta['hourly_rows']:,} hourly rows ({meta['completeness_pct']}% valid).",
-                            f"{meta['hourly_rows']:,} lignes horaires chargées ({meta['completeness_pct']}% valides).",
-                            f"تم تحميل {meta['hourly_rows']:,} سجل ساعي ({meta['completeness_pct']}% مكتمل).",
+                            f"Validated {meta['hourly_rows']:,} hourly rows ({meta['completeness_pct']}% complete).",
+                            f"{meta['hourly_rows']:,} lignes horaires validées ({meta['completeness_pct']}% valides).",
+                            f"تم التحقق من {meta['hourly_rows']:,} سجل ساعي ({meta['completeness_pct']}% مكتمل).",
                         )
                     )
                 except Exception as exc:
                     st.error(
                         bi(
                             lang,
-                            f"Upload parse error: {exc}. Showing Oran reference dataset.",
-                            f"Erreur de lecture : {exc}. Affichage du site d'Oran.",
-                            f"خطأ في قراءة الملف: {exc}. يتم عرض بيانات وهران المرجعية.",
+                            f"Validation error: {exc} Reverting to Oran sample telemetry.",
+                            f"Erreur de validation : {exc} Chargement du site d'Oran.",
+                            f"خطأ في التحقق من البيانات: {exc} يتم عرض بيانات وهران المرجعية.",
                         )
                     )
                     full_df = cached_generate_telemetry("oran_industrial", sel_wilaya)
@@ -281,13 +334,38 @@ def build_sidebar_and_context() -> AppContext:
                     pv_kwp = 250.0
                     batt_kwh = 300.0
                     batt_kw = 120.0
+            elif st.session_state.get("_sg_use_bundled_sample") and SAMPLE_CSV_PATH.exists():
+                raw_sample = read_uploaded_table(SAMPLE_CSV_PATH.read_bytes(), SAMPLE_CSV_PATH.name)
+                s_map = auto_detect_mapping(list(raw_sample.columns))
+                validation_res = validate_telemetry_dataframe(raw_sample, s_map)
+                full_df, meta = normalize_custom_dataset(
+                    raw_df=raw_sample,
+                    mapping=s_map,
+                    assumed_pv_kwp=250.0,
+                    assumed_battery_kwh=300.0,
+                    assumed_battery_kw=120.0,
+                )
+                site_label = "sample_solarguard_oran_2026.csv"
+                sector_label = "Bundled Sample CSV"
+                pv_kwp = 250.0
+                batt_kwh = 300.0
+                batt_kw = 120.0
+                is_custom = True
+                st.success(
+                    bi(
+                        lang,
+                        f"Sample CSV loaded ({meta['hourly_rows']:,}h).",
+                        f"Exemple CSV chargé ({meta['hourly_rows']:,}h).",
+                        f"تم تحميل ملف العينة ({meta['hourly_rows']:,} ساعة).",
+                    )
+                )
             else:
                 st.info(
                     bi(
                         lang,
-                        "Upload any CSV/XLSX above, or explore with the active Oran dataset.",
-                        "Importez un fichier CSV/XLSX ci-dessus, ou explorez le jeu de données d'Oran.",
-                        "ارفع ملف CSV أو Excel أعلاه، أو استكشف المنصة عبر بيانات وهران المرجعية.",
+                        "Upload a CSV/XLSX file or click 'Load Bundled Sample CSV' above.",
+                        "Importez un fichier CSV/XLSX ou cliquez sur « Charger l'Exemple CSV ».",
+                        "ارفع ملف CSV/XLSX أو اضغط على زر تحميل البيانات النموذجية أعلاه.",
                     )
                 )
                 full_df = cached_generate_telemetry("oran_industrial", sel_wilaya)
@@ -351,8 +429,26 @@ def build_sidebar_and_context() -> AppContext:
                 )
             filtered_df = full_df
 
+        # Category & Granularity Filters
+        f_col1, f_col2 = st.columns(2)
+        with f_col1:
+            active_cat = st.selectbox(
+                bi(lang, "Category / Meter", "Catégorie", "القناة / الفئة"),
+                options=list(CATEGORY_CHANNEL_LABELS.keys()),
+                format_func=lambda k: bi(lang, *CATEGORY_CHANNEL_LABELS[k]),
+                key="sg_category_filter",
+            )
+        with f_col2:
+            def_gran = st.selectbox(
+                bi(lang, "Granularity", "Granularité", "الدقة الزمنية"),
+                options=list(GRANULARITY_LABELS.keys()),
+                index=0,
+                format_func=lambda k: bi(lang, *GRANULARITY_LABELS[k]),
+                key="sg_granularity_filter",
+            )
+
         st.markdown(
-            f'<div class="sg-sb-section" style="margin-top:0.55rem;">{html.escape(tr(lang, "tariff_profile"))}</div>',
+            f'<div class="sg-sb-section" style="margin-top:0.35rem;">{html.escape(tr(lang, "tariff_profile"))}</div>',
             unsafe_allow_html=True,
         )
         tariff_keys = list(TARIFF_PROFILES.keys())
@@ -365,25 +461,74 @@ def build_sidebar_and_context() -> AppContext:
         )
         tariff = TARIFF_PROFILES[sel_tariff_key]
 
-        t_start = filtered_df["timestamp"].min().strftime("%Y-%m-%d")
-        t_end = filtered_df["timestamp"].max().strftime("%Y-%m-%d")
-        active_lbl = bi(lang, "telemetry active", "mesures actives", "ساعة قياس نشطة")
-        st.markdown(
-            f"""
-            <div class="sg-sb-status">
-                <strong style="color:#F8FAFC;"><span class="sg-ltr">{len(filtered_df):,} h</span></strong> {active_lbl}<br/>
-                <span style="color:#94A3B8;" class="sg-ltr">{t_start} → {t_end}</span>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
     kpis = compute_executive_kpis(
         df=filtered_df,
         pv_capacity_kwp=pv_kwp,
         battery_capacity_kwh=batt_kwh,
         tariff=tariff,
     )
+    p_deltas = compute_period_deltas(
+        df=filtered_df,
+        full_df=full_df,
+        pv_capacity_kwp=pv_kwp,
+        battery_capacity_kwh=batt_kwh,
+        tariff=tariff,
+    )
+
+    with st.sidebar:
+        # Quick 1-click CSV & PDF Export bar
+        ex_c1, ex_c2 = st.columns(2)
+        with ex_c1:
+            st.download_button(
+                label="⬇ CSV",
+                data=filtered_df.to_csv(index=False).encode("utf-8"),
+                file_name="SolarGuard_Active_Telemetry.csv",
+                mime="text/csv",
+                key="sb_dl_csv",
+                width="stretch",
+            )
+        with ex_c2:
+            econ_quick = compute_lifecycle_economics(
+                df=filtered_df,
+                tariff=tariff,
+                pv_capacity_kwp=pv_kwp,
+                battery_capacity_kwh=batt_kwh,
+                pv_capex_per_kwp=tariff.default_pv_capex_per_kwp,
+                ess_capex_per_kwh=tariff.default_ess_capex_per_kwh,
+            )
+            anom_quick = cached_detect_anomalies(
+                filtered_df, pv_kwp, 0.025, 0.5 * (tariff.shoulder_rate + tariff.peak_rate)
+            )
+            pdf_bytes = build_pdf_audit_report(
+                site_label=site_label,
+                wilaya_name=WILAYAS_CATALOG.get(sel_wilaya, WILAYAS_CATALOG["Oran"]).name,
+                kpis=kpis,
+                econ=econ_quick,
+                anom_summary=anom_quick["summary"],
+                incidents_df=anom_quick["incidents_df"],
+                currency_symbol=tariff.symbol,
+            )
+            st.download_button(
+                label="⬇ PDF",
+                data=pdf_bytes,
+                file_name="SolarGuard_Audit_Report.pdf",
+                mime="application/pdf",
+                key="sb_dl_pdf",
+                width="stretch",
+            )
+
+        t_start = filtered_df["timestamp"].min().strftime("%Y-%m-%d")
+        t_end = filtered_df["timestamp"].max().strftime("%Y-%m-%d")
+        active_lbl = bi(lang, "telemetry active", "mesures actives", "ساعة قياس نشطة")
+        st.markdown(
+            f"""
+            <div class="sg-sb-status">
+                <strong style="color:#F2F4EE;"><span class="sg-ltr">{len(filtered_df):,} h</span></strong> {active_lbl}<br/>
+                <span style="color:#8A9080;" class="sg-ltr">{t_start} → {t_end}</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
     return AppContext(
         lang=lang,
@@ -398,4 +543,8 @@ def build_sidebar_and_context() -> AppContext:
         full_df=full_df,
         kpis=kpis,
         is_custom_upload=is_custom,
+        period_deltas=p_deltas,
+        active_category=active_cat,
+        default_granularity=def_gran,
+        validation=validation_res,
     )

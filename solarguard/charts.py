@@ -1,20 +1,20 @@
-"""Unified Plotly 7 visualization suite for SolarGuard-DZ (Executive Dark CleanTech Theme)."""
+"""Unified Plotly 7 visualization suite reusing centralized Obsidian-Lime TOKENS."""
 
 from __future__ import annotations
 
+from typing import Any, Dict
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from solarguard.config import PALETTE, WILAYAS_CATALOG, wilaya_display_name, wilaya_zone_name
-
-FONT_STACK = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+from solarguard.config import PALETTE, WILAYAS_CATALOG, bi, wilaya_display_name, wilaya_zone_name
+from solarguard.ui.tokens import TEMPLATE_NAME, TOKENS, format_compact_number, format_energy_auto
 
 HOVER_STYLE = dict(
-    bgcolor="#0F172A",
-    bordercolor="#334155",
-    font=dict(family=FONT_STACK, size=12, color="#F8FAFC"),
+    bgcolor=TOKENS.card,
+    bordercolor=TOKENS.border_hover,
+    font=dict(family=TOKENS.font_family, size=12, color=TOKENS.text_primary),
 )
 
 
@@ -26,47 +26,301 @@ def _apply_solar_layout(
     height: int = 390,
     hovermode: str = "x unified",
 ) -> go.Figure:
-    """Apply executive CleanTech dark-mode styling with transparent surfaces & crisp gridlines."""
+    """Apply centralized Obsidian-Lime Plotly template with transparent bg & minimal grid."""
     fig.update_layout(
+        template=TEMPLATE_NAME,
         title=dict(
             text=title,
-            font=dict(family=FONT_STACK, size=15, color=PALETTE["slate"]),
+            font=dict(family=TOKENS.font_family, size=15, color=TOKENS.text_primary),
             x=0.0,
             xanchor="left",
         ),
-        font=dict(family=FONT_STACK, size=12, color="#CBD5E1"),
+        font=dict(family=TOKENS.font_family, size=12, color=TOKENS.text_secondary),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         height=height,
         hovermode=hovermode,
         hoverlabel=HOVER_STYLE,
-        margin=dict(l=14, r=14, t=54 if title else 34, b=16),
+        margin=dict(l=14, r=14, t=52 if title else 34, b=16),
         legend=dict(
             orientation="h",
             yanchor="bottom",
             y=1.02,
             xanchor="left",
             x=0.0,
-            bgcolor="rgba(15, 23, 42, 0.45)",
-            bordercolor="rgba(148, 163, 184, 0.14)",
+            bgcolor="rgba(20, 22, 19, 0.55)",
+            bordercolor=TOKENS.border,
             borderwidth=1,
-            font=dict(size=11.5, color="#E2E8F0"),
+            font=dict(size=11.5, color=TOKENS.text_primary),
         ),
     )
     fig.update_xaxes(
-        title=dict(text=xaxis_title, font=dict(size=12, color="#94A3B8")),
+        title=dict(text=xaxis_title, font=dict(size=11.5, color=TOKENS.text_muted)),
         showgrid=False,
-        linecolor="rgba(148, 163, 184, 0.24)",
-        tickfont=dict(size=11, color="#94A3B8"),
+        linecolor=TOKENS.border,
+        tickfont=dict(size=11, color=TOKENS.text_muted),
     )
     fig.update_yaxes(
-        title=dict(text=yaxis_title, font=dict(size=12, color="#94A3B8")),
+        title=dict(text=yaxis_title, font=dict(size=11.5, color=TOKENS.text_muted)),
         showgrid=True,
-        gridcolor=PALETTE["gridline"],
+        gridcolor=TOKENS.gridline,
         zeroline=True,
-        zerolinecolor="rgba(148, 163, 184, 0.26)",
-        tickfont=dict(size=11, color="#94A3B8"),
+        zerolinecolor=TOKENS.border,
+        tickfont=dict(size=11, color=TOKENS.text_muted),
     )
+    return fig
+
+
+def chart_highlighted_energy_bars(
+    bar_stats: Dict[str, Any],
+    series_title: str = "Energy",
+) -> go.Figure:
+    """Reference bar chart: muted gray bars, max bar highlighted in Lime (#B6F500), and |z| > 3 markers."""
+    bdf = bar_stats["bars_df"]
+    unit = bar_stats["unit"]
+    fig = go.Figure()
+
+    if bdf.empty:
+        return _apply_solar_layout(fig, yaxis_title=unit, height=380)
+
+    # Downsample only if hourly > 600 bars while preserving max & anomaly rows
+    if len(bdf) > 500:
+        keep_mask = bdf["is_max"] | bdf["is_z_anomaly"]
+        stride = max(len(bdf) // 300, 1)
+        sampled_idx = sorted(set(bdf.index[::stride]).union(set(bdf.index[keep_mask])))
+        plot_df = bdf.loc[sampled_idx].reset_index(drop=True)
+    else:
+        plot_df = bdf
+
+    bar_colors = np.where(plot_df["is_max"], TOKENS.accent_lime, TOKENS.bar_muted)
+    border_colors = np.where(plot_df["is_max"], TOKENS.accent_lime, "#34392F")
+
+    custom = np.stack(
+        [
+            plot_df["pct_vs_prev"].to_numpy(),
+            plot_df["pct_vs_mean"].to_numpy(),
+            plot_df["z_score"].to_numpy(),
+            plot_df["label"].to_numpy(),
+        ],
+        axis=-1,
+    )
+
+    fig.add_trace(
+        go.Bar(
+            x=plot_df["timestamp"],
+            y=plot_df["value"],
+            name=f"{series_title} ({unit})",
+            marker=dict(color=bar_colors, line=dict(color=border_colors, width=0.8)),
+            customdata=custom,
+            hovertemplate=(
+                "<b>%{customdata[3]}</b><br>"
+                f"{series_title}: <b>%{{y:,.1f}} {unit}</b><br>"
+                "vs Prior Step: <b>%{customdata[0]:+.1f}%</b><br>"
+                "vs Period Mean: <b>%{customdata[1]:+.1f}%</b> (z = %{customdata[2]:+.2f})"
+                "<extra></extra>"
+            ),
+        )
+    )
+
+    # Anomaly markers where |z-score| > 3
+    anoms = plot_df.loc[plot_df["is_z_anomaly"]]
+    if not anoms.empty:
+        fig.add_trace(
+            go.Scatter(
+                x=anoms["timestamp"],
+                y=anoms["value"] * 1.03,
+                mode="markers",
+                name="Outlier (|z| > 3)",
+                marker=dict(
+                    symbol="diamond",
+                    size=9,
+                    color=TOKENS.negative,
+                    line=dict(color=TOKENS.bg, width=1.2),
+                ),
+                customdata=np.stack([anoms["z_score"], anoms["label"], anoms["value"]], axis=-1),
+                hovertemplate=(
+                    "<b>Outlier Flag (|z| > 3)</b><br>"
+                    "%{customdata[1]}: <b>%{customdata[2]:,.1f} "
+                    + unit
+                    + "</b><br>z-score: <b>%{customdata[0]:+.2f}</b><extra></extra>"
+                ),
+            )
+        )
+
+    # Highlight annotation on maximum bar
+    max_rows = plot_df.loc[plot_df["is_max"]]
+    if not max_rows.empty:
+        mr = max_rows.iloc[0]
+        fig.add_annotation(
+            x=mr["timestamp"],
+            y=float(mr["value"]),
+            text=f"<b>PEAK {format_compact_number(mr['value'], 1)} {unit}</b> ({mr['pct_vs_mean']:+.1f}%)",
+            showarrow=True,
+            arrowhead=2,
+            arrowsize=0.9,
+            arrowwidth=1.4,
+            arrowcolor=TOKENS.accent_lime,
+            ax=0,
+            ay=-30,
+            bgcolor="#141613",
+            bordercolor=TOKENS.accent_lime,
+            borderwidth=1,
+            borderpad=4,
+            font=dict(size=10.5, color=TOKENS.accent_lime, family=TOKENS.font_family),
+        )
+
+    max_y = max(float(plot_df["value"].max()), 1.0) * 1.22
+    _apply_solar_layout(fig, yaxis_title=f"{series_title} ({unit})", height=390, hovermode="closest")
+    fig.update_yaxes(range=[0, max_y])
+    return fig
+
+
+def chart_energy_breakdown_donut(kpis: Dict[str, Any], lang: str = "en") -> go.Figure:
+    """Supply breakdown ring donut with formatted Total Facility Demand + Unit in center."""
+    direct_pv = max(float(kpis["direct_pv_kwh"]), 0.0)
+    batt_dis = max(float(kpis["batt_to_load_kwh"]), 0.0)
+    grid_imp = max(float(kpis["grid_import_kwh"]), 0.0)
+
+    labels = [
+        bi(lang, "Direct Solar PV", "PV Solaire Direct", "تغذية شمسية مباشرة"),
+        bi(lang, "Battery ESS", "Batterie BESS", "تفريغ البطاريات"),
+        bi(lang, "Grid Import", "Import Réseau", "استيراد الشبكة"),
+    ]
+    values = [direct_pv, batt_dis, grid_imp]
+    if sum(values) <= 0:
+        values = [0.0, 0.0, 1.0]
+
+    colors = [TOKENS.accent_lime, TOKENS.accent_emerald, "#2D3329"]
+    tot_num, tot_unit = format_energy_auto(kpis["total_load_kwh"])
+
+    fig = go.Figure(
+        data=[
+            go.Pie(
+                labels=labels,
+                values=np.round(values, 1),
+                hole=0.70,
+                sort=False,
+                direction="clockwise",
+                marker=dict(colors=colors, line=dict(color=TOKENS.card, width=2.5)),
+                textinfo="percent",
+                textposition="inside",
+                textfont=dict(size=10.5, color=TOKENS.bg, family=TOKENS.font_family),
+                hovertemplate="<b>%{label}</b><br>%{value:,.0f} kWh (%{percent})<extra></extra>",
+            )
+        ]
+    )
+    fig.update_layout(
+        template=TEMPLATE_NAME,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        hoverlabel=HOVER_STYLE,
+        height=235,
+        margin=dict(l=6, r=6, t=8, b=28),
+        showlegend=True,
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.02,
+            xanchor="center",
+            x=0.5,
+            bgcolor="rgba(0,0,0,0)",
+            borderwidth=0,
+            font=dict(size=10.5, color=TOKENS.text_secondary),
+        ),
+        annotations=[
+            dict(
+                text=(
+                    f"<span style='font-size:10px;color:{TOKENS.text_muted};letter-spacing:0.06em;'>TOTAL DEMAND</span>"
+                    f"<br><b style='font-size:18px;color:{TOKENS.text_primary};'>{tot_num}</b>"
+                    f" <span style='font-size:11px;color:{TOKENS.accent_lime};'>{tot_unit}</span>"
+                ),
+                x=0.5,
+                y=0.5,
+                showarrow=False,
+                align="center",
+            )
+        ],
+    )
+    return fig
+
+
+def chart_weekday_hour_heatmap(wh_stats: Dict[str, Any], unit: str = "kW") -> go.Figure:
+    """Weekday (Mon-Sun) x Hour (00-23h) demand heatmap with 18:00 evening marker."""
+    piv = wh_stats["pivot_df"]
+    x_labels = [f"{int(h):02d}:00" for h in piv.columns]
+
+    fig = go.Figure(
+        data=go.Heatmap(
+            z=np.round(piv.values, 1),
+            x=x_labels,
+            y=piv.index.tolist(),
+            colorscale=[
+                [0.0, "#10120F"],
+                [0.35, "#222E15"],
+                [0.70, "#65A30D"],
+                [1.0, TOKENS.accent_lime],
+            ],
+            xgap=2,
+            ygap=2,
+            colorbar=dict(
+                title=dict(text=f"Avg {unit}", font=dict(size=10.5, color=TOKENS.text_secondary)),
+                tickfont=dict(size=10, color=TOKENS.text_muted),
+                thickness=11,
+                outlinewidth=0,
+            ),
+            hovertemplate="Day: <b>%{y}</b><br>Hour: <b>%{x}</b><br>Mean: <b>%{z:,.1f} " + unit + "</b><extra></extra>",
+        )
+    )
+    # Vertical visual guide at 18:00 evening tariff transition
+    fig.add_vline(x="18:00", line_width=1.3, line_dash="dash", line_color="rgba(242, 244, 238, 0.40)")
+    _apply_solar_layout(
+        fig,
+        xaxis_title="Hour of Day (Dashed Line = 18:00 Evening Window)",
+        yaxis_title="Weekday",
+        height=330,
+        hovermode="closest",
+    )
+    fig.update_yaxes(autorange="reversed", showgrid=False)
+    return fig
+
+
+def chart_scenario_comparison(scenarios_df: pd.DataFrame, currency_symbol: str) -> go.Figure:
+    """Compare Grid-Only vs Solar PV Only vs Solar PV + Battery ESS."""
+    fig = make_subplots(specs=[[{"secondary_y": True}]])
+    bar_cols = [TOKENS.bar_muted, TOKENS.accent_cyan, TOKENS.accent_lime]
+
+    fig.add_trace(
+        go.Bar(
+            x=scenarios_df["Scenario"],
+            y=scenarios_df["Period Bill"],
+            name=f"Net Electricity Bill ({currency_symbol})",
+            marker=dict(color=bar_cols[: len(scenarios_df)], line=dict(color=TOKENS.border, width=1)),
+            text=[f"{format_compact_number(v, 1)} {currency_symbol}" for v in scenarios_df["Period Bill"]],
+            textposition="outside",
+            textfont=dict(size=11, color=TOKENS.text_primary),
+            cliponaxis=False,
+        ),
+        secondary_y=False,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=scenarios_df["Scenario"],
+            y=scenarios_df["Self-Sufficiency (%)"],
+            name="Self-Sufficiency (%)",
+            mode="lines+markers+text",
+            text=[f"{v:.1f}%" for v in scenarios_df["Self-Sufficiency (%)"]],
+            textposition="top center",
+            textfont=dict(size=11, color=TOKENS.accent_emerald),
+            line=dict(color=TOKENS.accent_emerald, width=2.4),
+            marker=dict(size=8, color=TOKENS.accent_emerald),
+        ),
+        secondary_y=True,
+    )
+
+    max_bill = max(float(scenarios_df["Period Bill"].max()), 1.0) * 1.24
+    _apply_solar_layout(fig, height=340, hovermode="x unified")
+    fig.update_yaxes(title_text=f"Period Bill ({currency_symbol})", range=[0, max_bill], secondary_y=False)
+    fig.update_yaxes(title_text="Self-Sufficiency (%)", range=[0, 108], showgrid=False, secondary_y=True)
     return fig
 
 
@@ -91,7 +345,7 @@ def chart_energy_balance_timeline(df: pd.DataFrame, freq_key: str = "1D") -> go.
             mode="lines",
             line=dict(color=PALETTE["pv"], width=2.2),
             fill="tozeroy",
-            fillcolor="rgba(245, 158, 11, 0.18)",
+            fillcolor=TOKENS.accent_lime_soft,
         ),
         row=1,
         col=1,
@@ -102,7 +356,7 @@ def chart_energy_balance_timeline(df: pd.DataFrame, freq_key: str = "1D") -> go.
             y=plot_df["load_kw"],
             name=f"Facility Load ({unit})",
             mode="lines",
-            line=dict(color=PALETTE["load"], width=2.1),
+            line=dict(color=PALETTE["load"], width=2.0),
         ),
         row=1,
         col=1,
@@ -125,7 +379,7 @@ def chart_energy_balance_timeline(df: pd.DataFrame, freq_key: str = "1D") -> go.
                 y=plot_df["grid_export_kw"],
                 name=f"Grid Export ({unit})",
                 mode="lines",
-                line=dict(color=PALETTE["grid_export"], width=1.6, dash="dashdot"),
+                line=dict(color=PALETTE["grid_export"], width=1.5, dash="dashdot"),
             ),
             row=1,
             col=1,
@@ -136,15 +390,15 @@ def chart_energy_balance_timeline(df: pd.DataFrame, freq_key: str = "1D") -> go.
             y=plot_df["battery_soc_pct"],
             name="Battery SoC (%)",
             mode="lines",
-            line=dict(color="#22D3EE", width=2.0),
+            line=dict(color=TOKENS.accent_emerald, width=1.9),
             fill="tozeroy",
-            fillcolor="rgba(6, 182, 212, 0.16)",
+            fillcolor="rgba(52, 211, 153, 0.14)",
         ),
         row=2,
         col=1,
     )
 
-    _apply_solar_layout(fig, title="", height=440)
+    _apply_solar_layout(fig, title="", height=410)
     fig.update_yaxes(title=dict(text=f"Power / Energy ({unit})"), row=1, col=1)
     fig.update_yaxes(title=dict(text="ESS SoC (%)"), range=[0, 105], row=2, col=1)
     return fig
@@ -160,48 +414,48 @@ def chart_energy_sankey(kpis: dict) -> go.Figure:
     ess_loss = max(pv_to_batt - batt_to_ld, 0.0)
 
     labels = [
-        "Solar PV Array",          # 0
-        "Sonelgaz / Grid Supply",  # 1
-        "Battery ESS",             # 2
-        "Facility Load Consumed",  # 3
-        "Grid Feed-In Export",     # 4
-        "Storage Cycling Loss",    # 5
+        "Solar PV Array",
+        "Sonelgaz / Grid Supply",
+        "Battery ESS",
+        "Facility Load Consumed",
+        "Grid Feed-In Export",
+        "Storage Cycling Loss",
     ]
     node_colors = [
-        "#F59E0B",  # Amber PV
-        "#F43F5E",  # Coral Grid Import
-        "#22D3EE",  # Cyan ESS
-        "#06B6D4",  # CleanTech Cyan Load
-        "#10B981",  # Emerald Export
-        "#64748B",  # Muted Loss
+        TOKENS.accent_lime,
+        TOKENS.negative,
+        TOKENS.accent_emerald,
+        TOKENS.accent_cyan,
+        "#84CC16",
+        TOKENS.text_muted,
     ]
 
     sources = [0, 0, 0, 2, 2, 1]
     targets = [3, 2, 4, 3, 5, 3]
     values = [direct_pv, pv_to_batt, grid_exp, batt_to_ld, ess_loss, grid_imp]
     link_colors = [
-        "rgba(245, 158, 11, 0.42)",
-        "rgba(34, 211, 238, 0.38)",
-        "rgba(16, 185, 129, 0.42)",
-        "rgba(6, 182, 212, 0.42)",
-        "rgba(100, 116, 139, 0.34)",
-        "rgba(244, 63, 94, 0.36)",
+        "rgba(182, 245, 0, 0.38)",
+        "rgba(52, 211, 153, 0.38)",
+        "rgba(132, 204, 22, 0.36)",
+        "rgba(56, 189, 248, 0.38)",
+        "rgba(138, 144, 128, 0.30)",
+        "rgba(255, 90, 79, 0.32)",
     ]
 
     triples = [(s, t, v, c) for s, t, v, c in zip(sources, targets, values, link_colors) if v > 0.5]
     if not triples:
-        triples = [(1, 3, max(kpis["total_load_kwh"], 1.0), "rgba(244, 63, 94, 0.38)")]
+        triples = [(1, 3, max(kpis["total_load_kwh"], 1.0), "rgba(255, 90, 79, 0.35)")]
 
     fig = go.Figure(
         data=[
             go.Sankey(
                 valueformat=",.0f",
                 valuesuffix=" kWh",
-                textfont=dict(family=FONT_STACK, size=12, color="#F8FAFC"),
+                textfont=dict(family=TOKENS.font_family, size=12, color=TOKENS.text_primary),
                 node=dict(
                     pad=18,
                     thickness=18,
-                    line=dict(color="rgba(15, 23, 42, 0.85)", width=1.2),
+                    line=dict(color=TOKENS.bg, width=1.2),
                     label=labels,
                     color=node_colors,
                 ),
@@ -215,12 +469,13 @@ def chart_energy_sankey(kpis: dict) -> go.Figure:
         ]
     )
     fig.update_layout(
-        font=dict(family=FONT_STACK, size=12, color="#F8FAFC"),
+        template=TEMPLATE_NAME,
+        font=dict(family=TOKENS.font_family, size=12, color=TOKENS.text_primary),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         hoverlabel=HOVER_STYLE,
-        height=360,
-        margin=dict(l=10, r=10, t=20, b=16),
+        height=340,
+        margin=dict(l=10, r=10, t=18, b=14),
     )
     return fig
 
@@ -246,7 +501,6 @@ def chart_algeria_solar_map(active_wilaya_key: str, lang: str = "en") -> go.Figu
     mdf = pd.DataFrame(rows)
 
     fig = go.Figure()
-
     fig.add_trace(
         go.Scattergeo(
             lat=mdf["lat"],
@@ -265,22 +519,22 @@ def chart_algeria_solar_map(active_wilaya_key: str, lang: str = "en") -> go.Figu
             ),
             mode="markers+text",
             textposition="top center",
-            textfont=dict(size=10, color="#E2E8F0"),
+            textfont=dict(size=10, color=TOKENS.text_primary),
             marker=dict(
                 size=13,
                 color=mdf["ghi"],
                 colorscale=[
                     [0.0, "#38BDF8"],
-                    [0.35, "#FBBF24"],
-                    [0.72, "#F59E0B"],
-                    [1.0, "#F43F5E"],
+                    [0.45, "#84CC16"],
+                    [0.80, TOKENS.accent_lime],
+                    [1.0, "#FACC15"],
                 ],
                 cmin=1700,
                 cmax=2550,
-                line=dict(width=1.4, color="#0B1120"),
+                line=dict(width=1.4, color=TOKENS.bg),
                 colorbar=dict(
-                    title=dict(text="GHI<br>(kWh/m²)", font=dict(size=10.5, color="#CBD5E1")),
-                    tickfont=dict(size=10, color="#94A3B8"),
+                    title=dict(text="GHI<br>(kWh/m²)", font=dict(size=10.5, color=TOKENS.text_secondary)),
+                    tickfont=dict(size=10, color=TOKENS.text_muted),
                     thickness=12,
                     len=0.72,
                     outlinewidth=0,
@@ -300,8 +554,8 @@ def chart_algeria_solar_map(active_wilaya_key: str, lang: str = "en") -> go.Figu
                 mode="markers",
                 marker=dict(
                     size=24,
-                    color="rgba(6, 182, 212, 0.22)",
-                    line=dict(width=2.8, color="#22D3EE"),
+                    color=TOKENS.accent_lime_soft,
+                    line=dict(width=2.6, color=TOKENS.accent_lime),
                 ),
                 hoverinfo="skip",
                 name="Active Site",
@@ -313,26 +567,27 @@ def chart_algeria_solar_map(active_wilaya_key: str, lang: str = "en") -> go.Figu
         resolution=50,
         bgcolor="rgba(0,0,0,0)",
         showframe=True,
-        framecolor="rgba(148, 163, 184, 0.16)",
+        framecolor=TOKENS.border,
         showcountries=True,
-        countrycolor="#334155",
+        countrycolor="#2F342A",
         showcoastlines=True,
-        coastlinecolor="#475569",
+        coastlinecolor="#3E4538",
         showland=True,
-        landcolor="#162033",
+        landcolor="#161914",
         showocean=True,
-        oceancolor="#0B1120",
+        oceancolor=TOKENS.bg,
         lataxis_range=[18.5, 38.2],
         lonaxis_range=[-9.2, 12.6],
         projection_type="mercator",
     )
     fig.update_layout(
-        font=dict(family=FONT_STACK, size=11.5, color="#F8FAFC"),
+        template=TEMPLATE_NAME,
+        font=dict(family=TOKENS.font_family, size=11.5, color=TOKENS.text_primary),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         hoverlabel=HOVER_STYLE,
-        height=360,
-        margin=dict(l=0, r=0, t=12, b=8),
+        height=340,
+        margin=dict(l=0, r=0, t=10, b=6),
     )
     return fig
 
@@ -350,12 +605,12 @@ def chart_pv_waterfall(wf_df: pd.DataFrame) -> go.Figure:
                 for v, p, m in zip(wf_df["kwh"], wf_df["share_pct"], wf_df["measure"])
             ],
             textposition="outside",
-            textfont=dict(size=11, color="#F8FAFC"),
+            textfont=dict(size=11, color=TOKENS.text_primary),
             cliponaxis=False,
-            connector=dict(line=dict(color="rgba(148, 163, 184, 0.42)", width=1.2, dash="dot")),
-            decreasing=dict(marker=dict(color=PALETTE["grid_import"])),
-            increasing=dict(marker=dict(color=PALETTE["grid_export"])),
-            totals=dict(marker=dict(color=PALETTE["pv"])),
+            connector=dict(line=dict(color=TOKENS.border_hover, width=1.2, dash="dot")),
+            decreasing=dict(marker=dict(color=TOKENS.negative)),
+            increasing=dict(marker=dict(color=TOKENS.accent_emerald)),
+            totals=dict(marker=dict(color=TOKENS.accent_lime)),
         )
     )
     stc_val = float(wf_df["kwh"].iloc[0]) if not wf_df.empty else 1.0
@@ -396,14 +651,14 @@ def chart_irradiance_power_curve(annotated_df: pd.DataFrame) -> go.Figure:
                 opacity=0.76,
                 color=norm["cell_temp_c"],
                 colorscale=[
-                    [0.0, "#06B6D4"],
-                    [0.45, "#10B981"],
-                    [0.75, "#F59E0B"],
-                    [1.0, "#F43F5E"],
+                    [0.0, "#38BDF8"],
+                    [0.45, TOKENS.accent_lime],
+                    [0.78, "#FACC15"],
+                    [1.0, TOKENS.negative],
                 ],
                 colorbar=dict(
-                    title=dict(text="T_cell (°C)", font=dict(size=10.5, color="#CBD5E1")),
-                    tickfont=dict(size=10, color="#94A3B8"),
+                    title=dict(text="T_cell (°C)", font=dict(size=10.5, color=TOKENS.text_secondary)),
+                    tickfont=dict(size=10, color=TOKENS.text_muted),
                     thickness=12,
                     len=0.75,
                     outlinewidth=0,
@@ -424,8 +679,8 @@ def chart_irradiance_power_curve(annotated_df: pd.DataFrame) -> go.Figure:
                 marker=dict(
                     symbol="diamond",
                     size=8.8,
-                    color=PALETTE["anomaly"],
-                    line=dict(width=1.1, color="#F8FAFC"),
+                    color=TOKENS.negative,
+                    line=dict(width=1.1, color=TOKENS.text_primary),
                 ),
                 hovertemplate="<b>%{text}</b><br>POA: %{x:.0f} W/m²<br>AC Power: %{y:.1f} kW<extra></extra>",
             )
@@ -444,7 +699,7 @@ def chart_irradiance_power_curve(annotated_df: pd.DataFrame) -> go.Figure:
                 y=env["expected_pv_kw"],
                 mode="lines",
                 name="Expected Healthy Curve",
-                line=dict(color="#F8FAFC", width=2.2, dash="dash"),
+                line=dict(color=TOKENS.text_primary, width=2.2, dash="dash"),
             )
         )
 
@@ -500,7 +755,7 @@ def chart_anomaly_timeline(annotated_df: pd.DataFrame) -> go.Figure:
                 name="Flagged Anomaly",
                 text=anoms["anomaly_type"],
                 customdata=anoms["energy_impact_kwh"],
-                marker=dict(size=8.5, color=PALETTE["anomaly"], symbol="circle-open-dot", line=dict(width=2.1)),
+                marker=dict(size=8.5, color=TOKENS.negative, symbol="circle-open-dot", line=dict(width=2.1)),
                 hovertemplate="<b>%{text}</b><br>%{x}<br>Power: %{y:.1f} kW<br>Impact: %{customdata:.1f} kWh<extra></extra>",
             )
         )
@@ -510,22 +765,23 @@ def chart_anomaly_timeline(annotated_df: pd.DataFrame) -> go.Figure:
 
 
 def chart_load_heatmap(heatmap_pivot: pd.DataFrame) -> go.Figure:
-    """24-Hour x Month electrical consumption heatmap harmonized for dark mode."""
+    """24-Hour x Month electrical consumption heatmap in Obsidian-Lime palette."""
     fig = go.Figure(
         data=go.Heatmap(
             z=np.round(heatmap_pivot.values, 1),
             x=[f"{int(c):02d}:00" for c in heatmap_pivot.columns],
             y=heatmap_pivot.index.tolist(),
             colorscale=[
-                [0.0, "#0F172A"],
-                [0.32, "#0E7490"],
-                [0.62, "#06B6D4"],
-                [0.84, "#F59E0B"],
-                [1.0, "#F43F5E"],
+                [0.0, "#10120F"],
+                [0.35, "#222E15"],
+                [0.70, "#65A30D"],
+                [1.0, TOKENS.accent_lime],
             ],
+            xgap=1.5,
+            ygap=1.5,
             colorbar=dict(
-                title=dict(text="Avg kW", font=dict(size=11, color="#CBD5E1")),
-                tickfont=dict(size=10, color="#94A3B8"),
+                title=dict(text="Avg kW", font=dict(size=11, color=TOKENS.text_secondary)),
+                tickfont=dict(size=10, color=TOKENS.text_muted),
                 thickness=13,
                 outlinewidth=0,
             ),
@@ -551,9 +807,9 @@ def chart_load_duration_curve(ldc_df: pd.DataFrame) -> go.Figure:
             y=ldc_df["facility_load_kw"],
             mode="lines",
             name="Gross Facility Demand (kW)",
-            line=dict(color=PALETTE["load"], width=2.4),
+            line=dict(color=TOKENS.accent_lime, width=2.4),
             fill="tozeroy",
-            fillcolor="rgba(6, 182, 212, 0.15)",
+            fillcolor=TOKENS.accent_lime_soft,
         )
     )
     fig.add_trace(
@@ -562,9 +818,9 @@ def chart_load_duration_curve(ldc_df: pd.DataFrame) -> go.Figure:
             y=ldc_df["net_grid_import_kw"],
             mode="lines",
             name="Net Grid Import w/ SolarGuard (kW)",
-            line=dict(color=PALETTE["grid_import"], width=2.2, dash="dash"),
+            line=dict(color=TOKENS.negative, width=2.2, dash="dash"),
             fill="tozeroy",
-            fillcolor="rgba(244, 63, 94, 0.14)",
+            fillcolor=TOKENS.negative_soft,
         )
     )
     _apply_solar_layout(
@@ -600,7 +856,7 @@ def chart_diurnal_profiles(diurnal_df: pd.DataFrame) -> go.Figure:
                 mode="lines",
                 line=dict(width=0),
                 fill="tonexty",
-                fillcolor="rgba(6, 182, 212, 0.18)",
+                fillcolor="rgba(56, 189, 248, 0.16)",
                 name="Workweek P10–P90 Band",
             )
         )
@@ -610,7 +866,7 @@ def chart_diurnal_profiles(diurnal_df: pd.DataFrame) -> go.Figure:
                 y=work_d["mean_load_kw"],
                 mode="lines+markers",
                 name="Workweek Mean Load (Sun–Thu)",
-                line=dict(color=PALETTE["load"], width=2.4),
+                line=dict(color=TOKENS.accent_cyan, width=2.3),
                 marker=dict(size=5),
             )
         )
@@ -620,7 +876,7 @@ def chart_diurnal_profiles(diurnal_df: pd.DataFrame) -> go.Figure:
                 y=work_d["mean_pv_kw"],
                 mode="lines",
                 name="Mean Solar PV Output",
-                line=dict(color=PALETTE["pv"], width=2.3, dash="dot"),
+                line=dict(color=TOKENS.accent_lime, width=2.3, dash="dot"),
             )
         )
 
@@ -631,7 +887,7 @@ def chart_diurnal_profiles(diurnal_df: pd.DataFrame) -> go.Figure:
                 y=wknd_d["mean_load_kw"],
                 mode="lines+markers",
                 name="Weekend Mean Load (Fri–Sat)",
-                line=dict(color=PALETTE["battery"], width=2.1),
+                line=dict(color=TOKENS.accent_emerald, width=2.0),
                 marker=dict(size=5),
             )
         )
@@ -648,7 +904,7 @@ def chart_tou_breakdown(tou_df: pd.DataFrame) -> go.Figure:
             x=tou_df["tou_band"],
             y=tou_df["load_kwh"],
             name="Facility Load (kWh)",
-            marker_color=PALETTE["load"],
+            marker_color=TOKENS.bar_secondary,
         )
     )
     fig.add_trace(
@@ -656,7 +912,7 @@ def chart_tou_breakdown(tou_df: pd.DataFrame) -> go.Figure:
             x=tou_df["tou_band"],
             y=tou_df["pv_kwh"],
             name="PV Generated (kWh)",
-            marker_color=PALETTE["pv"],
+            marker_color=TOKENS.accent_lime,
         )
     )
     fig.add_trace(
@@ -664,7 +920,7 @@ def chart_tou_breakdown(tou_df: pd.DataFrame) -> go.Figure:
             x=tou_df["tou_band"],
             y=tou_df["grid_import_kwh"],
             name="Net Grid Import (kWh)",
-            marker_color=PALETTE["grid_import"],
+            marker_color=TOKENS.negative,
         )
     )
     fig.add_trace(
@@ -672,7 +928,7 @@ def chart_tou_breakdown(tou_df: pd.DataFrame) -> go.Figure:
             x=tou_df["tou_band"],
             y=tou_df["battery_discharge_kwh"],
             name="Battery Discharged (kWh)",
-            marker_color=PALETTE["battery"],
+            marker_color=TOKENS.accent_emerald,
         )
     )
     fig.update_layout(barmode="group")
@@ -682,11 +938,13 @@ def chart_tou_breakdown(tou_df: pd.DataFrame) -> go.Figure:
 
 def chart_fft_spectrum(fft_df: pd.DataFrame) -> go.Figure:
     """FFT Periodicity spectrum revealing dominant load cycles (12h, 24h, 168h)."""
+    max_amp = float(fft_df["amplitude_kw"].max()) if not fft_df.empty else 0.0
+    colors = np.where(fft_df["amplitude_kw"] >= max_amp * 0.99, TOKENS.accent_lime, TOKENS.bar_secondary)
     fig = go.Figure(
         go.Bar(
             x=fft_df["period_hours"],
             y=fft_df["amplitude_kw"],
-            marker=dict(color=PALETTE["load"], line=dict(color="#38BDF8", width=0.6)),
+            marker=dict(color=colors, line=dict(color=TOKENS.border_hover, width=0.6)),
             width=1.4,
             name="Spectral Amplitude (kW)",
             hovertemplate="Cycle Period: <b>%{x:.1f} h</b><br>Harmonic Amplitude: %{y:.2f} kW<extra></extra>",
@@ -708,7 +966,7 @@ def chart_forecast_horizon(
     target_label: str,
     color_hex: str,
 ) -> go.Figure:
-    """Combined Holdout Actual vs Model + Future Horizon Quantile Forecast (P10-P90)."""
+    """Combined Holdout Actual vs Model + 7-Day Seasonal Baseline + Future Quantile Forecast (P10-P90)."""
     bt = backtest_df.iloc[-96:] if len(backtest_df) > 96 else backtest_df
     fig = go.Figure()
 
@@ -718,7 +976,7 @@ def chart_forecast_horizon(
             y=bt["actual"],
             mode="lines",
             name=f"Historical Actual ({target_label})",
-            line=dict(color="#F8FAFC", width=2.0),
+            line=dict(color=TOKENS.text_primary, width=2.0),
         )
     )
     fig.add_trace(
@@ -727,7 +985,7 @@ def chart_forecast_horizon(
             y=bt["predicted_p50"],
             mode="lines",
             name="ML Backtest Fit (P50)",
-            line=dict(color="#94A3B8", width=1.7, dash="dot"),
+            line=dict(color=TOKENS.text_muted, width=1.6, dash="dot"),
         )
     )
 
@@ -747,8 +1005,8 @@ def chart_forecast_horizon(
     else:
         fc_plot = forecast_df
 
-    is_solar = color_hex.upper() in ("#F59E0B", "#D97706", "#FBBF24")
-    band_rgba = "rgba(245, 158, 11, 0.22)" if is_solar else "rgba(6, 182, 212, 0.22)"
+    is_lime = color_hex.upper() == TOKENS.accent_lime.upper()
+    band_rgba = "rgba(182, 245, 0, 0.20)" if is_lime else "rgba(56, 189, 248, 0.20)"
 
     fig.add_trace(
         go.Scatter(
@@ -771,40 +1029,54 @@ def chart_forecast_horizon(
             name="Forecast P10–P90 Confidence",
         )
     )
+
+    if "baseline_p50" in forecast_df.columns and not forecast_df.empty:
+        fig.add_trace(
+            go.Scatter(
+                x=forecast_df["timestamp"],
+                y=forecast_df["baseline_p50"],
+                mode="lines",
+                name="7-Day Naive Baseline",
+                line=dict(color=TOKENS.text_muted, width=1.5, dash="dashdot"),
+            )
+        )
+
     fig.add_trace(
         go.Scatter(
             x=fc_plot["timestamp"],
             y=fc_plot["forecast_p50"],
             mode="lines",
-            name="Ahead Forecast (P50)",
+            name="ML Ahead Forecast (P50)",
             line=dict(color=color_hex, width=2.6),
         )
     )
 
     if not bt.empty:
         split_iso = pd.Timestamp(bt["timestamp"].iloc[-1]).isoformat()
-        fig.add_vline(x=split_iso, line_width=1.5, line_dash="dash", line_color="rgba(248, 250, 252, 0.35)")
+        fig.add_vline(x=split_iso, line_width=1.4, line_dash="dash", line_color="rgba(242, 244, 238, 0.32)")
 
     _apply_solar_layout(fig, yaxis_title="Power (kW)", height=400)
     return fig
 
 
 def chart_feature_importance(importance_df: pd.DataFrame) -> go.Figure:
-    """Horizontal bar chart of ML model feature importance."""
+    """Horizontal bar chart of ML model feature importance (top driver highlighted in Lime)."""
+    n = len(importance_df)
+    bar_colors = [TOKENS.accent_lime if i == n - 1 else TOKENS.bar_secondary for i in range(n)]
     fig = go.Figure(
         go.Bar(
             x=importance_df["importance_pct"],
             y=importance_df["feature"],
             orientation="h",
-            marker=dict(color=PALETTE["load"], line=dict(color="#38BDF8", width=0.6)),
+            marker=dict(color=bar_colors, line=dict(color=TOKENS.border_hover, width=0.6)),
             text=[f"{v:.1f}%" for v in importance_df["importance_pct"]],
             textposition="outside",
-            textfont=dict(size=11, color="#E2E8F0"),
+            textfont=dict(size=11, color=TOKENS.text_primary),
         )
     )
-    max_x = max(float(importance_df["importance_pct"].max()), 10.0) * 1.24
+    max_x = max(float(importance_df["importance_pct"].max()), 10.0) * 1.25
     _apply_solar_layout(fig, xaxis_title="Relative Importance (%)", height=340, hovermode="closest")
-    fig.update_xaxes(range=[0, max_x], showgrid=True, gridcolor=PALETTE["gridline"])
+    fig.update_xaxes(range=[0, max_x], showgrid=True, gridcolor=TOKENS.gridline)
     fig.update_yaxes(showgrid=False)
     return fig
 
@@ -828,7 +1100,7 @@ def chart_battery_dispatch_comparison(base_df: pd.DataFrame, sim_df: pd.DataFram
             x=b_win["timestamp"],
             y=b_win["grid_import_kw"],
             name="Baseline Grid Import (kW)",
-            line=dict(color="#94A3B8", width=1.8, dash="dot"),
+            line=dict(color=TOKENS.text_muted, width=1.8, dash="dot"),
         ),
         row=1,
         col=1,
@@ -838,9 +1110,9 @@ def chart_battery_dispatch_comparison(base_df: pd.DataFrame, sim_df: pd.DataFram
             x=s_win["timestamp"],
             y=s_win["grid_import_kw"],
             name="Proposed Grid Import (kW)",
-            line=dict(color=PALETTE["grid_import"], width=2.2),
+            line=dict(color=TOKENS.negative, width=2.2),
             fill="tozeroy",
-            fillcolor="rgba(244, 63, 94, 0.14)",
+            fillcolor=TOKENS.negative_soft,
         ),
         row=1,
         col=1,
@@ -850,7 +1122,7 @@ def chart_battery_dispatch_comparison(base_df: pd.DataFrame, sim_df: pd.DataFram
             x=s_win["timestamp"],
             y=s_win["pv_ac_kw"],
             name="Proposed PV Output (kW)",
-            line=dict(color=PALETTE["pv"], width=1.9),
+            line=dict(color=TOKENS.accent_lime, width=2.0),
         ),
         row=1,
         col=1,
@@ -860,9 +1132,9 @@ def chart_battery_dispatch_comparison(base_df: pd.DataFrame, sim_df: pd.DataFram
             x=s_win["timestamp"],
             y=s_win["battery_soc_pct"],
             name="Proposed Battery SoC (%)",
-            line=dict(color="#22D3EE", width=2.1),
+            line=dict(color=TOKENS.accent_emerald, width=2.1),
             fill="tozeroy",
-            fillcolor="rgba(6, 182, 212, 0.16)",
+            fillcolor="rgba(52, 211, 153, 0.15)",
         ),
         row=2,
         col=1,
@@ -882,8 +1154,8 @@ def chart_cashflow_projection(cashflow_df: pd.DataFrame, currency_symbol: str) -
             x=cashflow_df["Year"],
             y=cashflow_df["Annual Cash Flow"],
             name=f"Annual Cash Flow ({currency_symbol})",
-            marker_color=np.where(cashflow_df["Annual Cash Flow"] >= 0, PALETTE["grid_export"], PALETTE["anomaly"]),
-            opacity=0.72,
+            marker_color=np.where(cashflow_df["Annual Cash Flow"] >= 0, TOKENS.bar_secondary, TOKENS.negative),
+            opacity=0.85,
         )
     )
     fig.add_trace(
@@ -892,7 +1164,7 @@ def chart_cashflow_projection(cashflow_df: pd.DataFrame, currency_symbol: str) -
             y=cashflow_df["Cumulative Cash Flow"],
             mode="lines+markers",
             name=f"Cumulative Nominal CF ({currency_symbol})",
-            line=dict(color=PALETTE["pv"], width=2.6),
+            line=dict(color=TOKENS.accent_lime, width=2.6),
             marker=dict(size=5.5),
         )
     )
@@ -902,10 +1174,10 @@ def chart_cashflow_projection(cashflow_df: pd.DataFrame, currency_symbol: str) -
             y=cashflow_df["Cumulative Discounted CF"],
             mode="lines",
             name=f"Cumulative Discounted NPV ({currency_symbol})",
-            line=dict(color=PALETTE["load"], width=2.2, dash="dash"),
+            line=dict(color=TOKENS.accent_cyan, width=2.2, dash="dash"),
         )
     )
-    fig.add_hline(y=0, line_width=1.4, line_color="rgba(148, 163, 184, 0.42)")
+    fig.add_hline(y=0, line_width=1.4, line_color=TOKENS.border_hover)
     _apply_solar_layout(
         fig,
         xaxis_title="Project Year (0 = CAPEX Commissioning)",
@@ -923,7 +1195,7 @@ def chart_monthly_bills(monthly_df: pd.DataFrame, currency_symbol: str) -> go.Fi
             x=monthly_df["month"],
             y=monthly_df["baseline_bill"],
             name=f"Baseline Grid Bill ({currency_symbol})",
-            marker_color="#64748B",
+            marker_color=TOKENS.bar_muted,
         )
     )
     fig.add_trace(
@@ -931,7 +1203,7 @@ def chart_monthly_bills(monthly_df: pd.DataFrame, currency_symbol: str) -> go.Fi
             x=monthly_df["month"],
             y=monthly_df["solarguard_bill"],
             name=f"Net Bill w/ SolarGuard ({currency_symbol})",
-            marker_color=PALETTE["load"],
+            marker_color=TOKENS.accent_cyan,
         )
     )
     fig.add_trace(
@@ -940,7 +1212,7 @@ def chart_monthly_bills(monthly_df: pd.DataFrame, currency_symbol: str) -> go.Fi
             y=monthly_df["net_savings"],
             mode="lines+markers",
             name=f"Monthly Savings ({currency_symbol})",
-            line=dict(color=PALETTE["grid_export"], width=2.5),
+            line=dict(color=TOKENS.accent_lime, width=2.5),
             marker=dict(size=6),
         )
     )
@@ -964,16 +1236,16 @@ def chart_correlation_heatmap(corr_df: pd.DataFrame, labels: list[str]) -> go.Fi
             zmin=-1,
             zmax=1,
             colorscale=[
-                [0.0, "#F43F5E"],
-                [0.5, "#1E293B"],
-                [1.0, "#06B6D4"],
+                [0.0, TOKENS.negative],
+                [0.5, "#1A1D18"],
+                [1.0, TOKENS.accent_lime],
             ],
             text=corr_df.values,
             texttemplate="%{text:.2f}",
-            textfont=dict(size=10, color="#F8FAFC"),
+            textfont=dict(size=10, color=TOKENS.text_primary),
             colorbar=dict(
-                title=dict(text="r", font=dict(size=11, color="#CBD5E1")),
-                tickfont=dict(size=10, color="#94A3B8"),
+                title=dict(text="r", font=dict(size=11, color=TOKENS.text_secondary)),
+                tickfont=dict(size=10, color=TOKENS.text_muted),
                 thickness=11,
                 outlinewidth=0,
             ),
