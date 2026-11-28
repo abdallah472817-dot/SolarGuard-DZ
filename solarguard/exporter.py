@@ -5,7 +5,8 @@ from __future__ import annotations
 import html
 import io
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Dict, Optional
+from fpdf import FPDF
 import pandas as pd
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -231,3 +232,159 @@ def build_html_audit_report(
 </body>
 </html>
 """
+
+
+def _pdf_ascii_safe(text: Any) -> str:
+    """Sanitize strings to Latin-1 safe characters for built-in PDF Helvetica core fonts."""
+    raw = str(text or "")
+    replacements = {
+        "•": "|",
+        "—": "-",
+        "–": "-",
+        "−": "-",
+        "≈": "~",
+        "≥": ">=",
+        "≤": "<=",
+        "₂": "2",
+        "²": "2",
+        "φ": "phi",
+        "€": "EUR",
+    }
+    for k, v in replacements.items():
+        raw = raw.replace(k, v)
+    return raw.encode("latin-1", errors="replace").decode("latin-1")
+
+
+def build_pdf_audit_report(
+    site_label: str,
+    wilaya_name: str,
+    kpis: Dict[str, Any],
+    econ: Dict[str, Any],
+    anom_summary: Dict[str, Any],
+    incidents_df: pd.DataFrame,
+    currency_symbol: str,
+    scenarios_df: Optional[pd.DataFrame] = None,
+) -> bytes:
+    """Generate a binary PDF Executive Energy Audit Report using fpdf2."""
+    pdf = FPDF(orientation="P", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=True, margin=14)
+    pdf.add_page()
+
+    # Dark executive header banner with Lime accent rule
+    pdf.set_fill_color(20, 22, 19)
+    pdf.rect(10, 10, 190, 24, style="F")
+    pdf.set_fill_color(182, 245, 0)
+    pdf.rect(10, 10, 3.2, 24, style="F")
+
+    pdf.set_xy(17, 13)
+    pdf.set_font("Helvetica", "B", 14)
+    pdf.set_text_color(242, 244, 238)
+    pdf.cell(0, 7, _pdf_ascii_safe("SolarGuard-DZ | Executive Energy & Solar PV Audit"), new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_x(17)
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(197, 201, 188)
+    gen_ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    meta_line = f"Site: {site_label}  |  Climate: {wilaya_name}  |  Window: {kpis['hours']:,}h  |  Generated: {gen_ts}"
+    pdf.cell(0, 6, _pdf_ascii_safe(meta_line), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(7)
+
+    sym = _pdf_ascii_safe(currency_symbol)
+    pdf.set_text_color(15, 23, 42)
+
+    def _section_title(title: str) -> None:
+        pdf.set_font("Helvetica", "B", 10.5)
+        pdf.set_fill_color(241, 245, 249)
+        pdf.set_text_color(15, 23, 42)
+        pdf.cell(190, 7, _pdf_ascii_safe(f"  {title}"), fill=True, new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(1.5)
+
+    _section_title("1. Executive Energy KPIs & Signal Ledger")
+    kpi_pairs = [
+        ("Solar PV AC Yield", f"{kpis['total_pv_kwh']:,.0f} kWh", "Facility Demand", f"{kpis['total_load_kwh']:,.0f} kWh"),
+        ("Self-Sufficiency", f"{kpis['self_sufficiency_pct']:.1f} %", "Self-Consumption", f"{kpis['self_consumption_pct']:.1f} %"),
+        ("Performance Ratio (PR)", f"{kpis['performance_ratio_pct']:.1f} %", "Capacity Factor", f"{kpis['capacity_factor_pct']:.1f} %"),
+        ("Load Factor", f"{kpis['load_factor_pct']:.1f} %", "Peak Load / Net Grid", f"{kpis['peak_load_kw']:.1f} / {kpis['net_grid_peak_kw']:.1f} kW"),
+        ("Period Net Savings", f"{kpis['net_savings']:,.0f} {sym}", "CO2 Avoided", f"{kpis['co2_avoided_tons']:,.1f} tCO2e"),
+    ]
+    pdf.set_font("Helvetica", "", 9)
+    for l1, v1, l2, v2 in kpi_pairs:
+        pdf.set_font("Helvetica", "B", 8.5)
+        pdf.cell(44, 6.2, _pdf_ascii_safe(l1), border=1)
+        pdf.set_font("Helvetica", "", 8.5)
+        pdf.cell(51, 6.2, _pdf_ascii_safe(v1), border=1)
+        pdf.set_font("Helvetica", "B", 8.5)
+        pdf.cell(44, 6.2, _pdf_ascii_safe(l2), border=1)
+        pdf.set_font("Helvetica", "", 8.5)
+        pdf.cell(51, 6.2, _pdf_ascii_safe(v2), border=1, new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+
+    _section_title(f"2. 25-Year Financial ROI & LCOE ({sym})")
+    irr_txt = f"{econ['irr_pct']:.1f} %" if econ.get("irr_pct") is not None else "N/A"
+    pb_txt = f"{econ['simple_payback_yr']:.1f} yrs" if econ.get("simple_payback_yr") is not None else ">25 yrs"
+    fin_pairs = [
+        ("Net Initial CAPEX", f"{econ['net_capex']:,.0f} {sym}", "25-Yr NPV", f"{econ['npv']:,.0f} {sym}"),
+        ("Internal Rate of Return", irr_txt, "Simple Payback", pb_txt),
+        ("Pure Solar PV LCOE", f"{econ['lcoe']:.2f} {sym}/kWh", "Hybrid PV+ESS LCOE", f"{econ['hybrid_lcoe']:.2f} {sym}/kWh"),
+    ]
+    for l1, v1, l2, v2 in fin_pairs:
+        pdf.set_font("Helvetica", "B", 8.5)
+        pdf.cell(44, 6.2, _pdf_ascii_safe(l1), border=1)
+        pdf.set_font("Helvetica", "", 8.5)
+        pdf.cell(51, 6.2, _pdf_ascii_safe(v1), border=1)
+        pdf.set_font("Helvetica", "B", 8.5)
+        pdf.cell(44, 6.2, _pdf_ascii_safe(l2), border=1)
+        pdf.set_font("Helvetica", "", 8.5)
+        pdf.cell(51, 6.2, _pdf_ascii_safe(v2), border=1, new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+
+    if scenarios_df is not None and not scenarios_df.empty:
+        _section_title("3. Scenario Benchmark (Grid-Only vs. PV vs. PV+Battery)")
+        pdf.set_font("Helvetica", "B", 8)
+        cols = [
+            ("Scenario", 48),
+            ("PV kWp", 20),
+            ("ESS kWh", 22),
+            ("Autarky %", 22),
+            ("Peak kW", 22),
+            (f"Bill ({sym})", 30),
+            ("Payback", 26),
+        ]
+        for h_txt, w in cols:
+            pdf.cell(w, 6, _pdf_ascii_safe(h_txt), border=1)
+        pdf.ln()
+        pdf.set_font("Helvetica", "", 8)
+        for _, srow in scenarios_df.iterrows():
+            pdf.cell(48, 5.8, _pdf_ascii_safe(srow["Scenario"]), border=1)
+            pdf.cell(20, 5.8, f"{float(srow['PV (kWp)']):,.0f}", border=1)
+            pdf.cell(22, 5.8, f"{float(srow['Battery (kWh)']):,.0f}", border=1)
+            pdf.cell(22, 5.8, f"{float(srow['Self-Sufficiency (%)']):.1f}%", border=1)
+            pdf.cell(22, 5.8, f"{float(srow['Peak Grid (kW)']):.1f}", border=1)
+            pdf.cell(30, 5.8, f"{float(srow['Period Bill']):,.0f}", border=1)
+            pdf.cell(26, 5.8, _pdf_ascii_safe(f"{srow['Payback (yr)']} yr"), border=1, new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(4)
+
+    _section_title(
+        f"4. SolarGuard Anomaly Log ({anom_summary['incident_count']} Incidents | {anom_summary['recoverable_pv_kwh']:,.0f} kWh Recoverable)"
+    )
+    if not incidents_df.empty:
+        pdf.set_font("Helvetica", "B", 8)
+        pdf.cell(34, 6, "Start", border=1)
+        pdf.cell(52, 6, "Category", border=1)
+        pdf.cell(20, 6, "Severity", border=1)
+        pdf.cell(16, 6, "Hours", border=1)
+        pdf.cell(26, 6, "Impact kWh", border=1)
+        pdf.cell(42, 6, "Action", border=1, new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", "", 7.5)
+        for _, r in incidents_df.head(8).iterrows():
+            pdf.cell(34, 5.6, _pdf_ascii_safe(str(r["Start"])[:16]), border=1)
+            pdf.cell(52, 5.6, _pdf_ascii_safe(str(r["Category"])[:28]), border=1)
+            pdf.cell(20, 5.6, _pdf_ascii_safe(r["Severity"]), border=1)
+            pdf.cell(16, 5.6, f"{int(r['Flagged Hours'])}h", border=1)
+            pdf.cell(26, 5.6, f"{float(r['Impact (kWh)']):,.1f}", border=1)
+            pdf.cell(42, 5.6, _pdf_ascii_safe(str(r["Recommended Action"])[:24]), border=1, new_x="LMARGIN", new_y="NEXT")
+    else:
+        pdf.set_font("Helvetica", "", 8.5)
+        pdf.cell(190, 6, "No critical anomalies detected in the analyzed telemetry window.", border=1, new_x="LMARGIN", new_y="NEXT")
+
+    return bytes(pdf.output())

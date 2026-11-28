@@ -163,7 +163,8 @@ def compute_executive_kpis(
     co2_avoided_tons = (clean_displaced_kwh * GRID_CO2_KG_PER_KWH) / 1000.0
     equiv_trees = co2_avoided_tons * 45.5
 
-    # Compact sparklines for st.metric cards
+    # Compact sparklines for all 6 KPI cards
+    avg_rate = 0.5 * (tariff.shoulder_rate + tariff.peak_rate)
     daily = (
         df.set_index("timestamp")
         .resample("1D")
@@ -171,6 +172,7 @@ def compute_executive_kpis(
             pv_kwh=("pv_ac_kw", "sum"),
             load_kwh=("load_kw", "sum"),
             imp_kwh=("grid_import_kw", "sum"),
+            exp_kwh=("grid_export_kw", "sum"),
             poa=("irradiance_wm2", lambda s: s.sum() / 1000.0),
         )
     )
@@ -188,6 +190,9 @@ def compute_executive_kpis(
         if has_pv
         else pd.Series(0.0, index=spark_df.index)
     )
+    spark_displaced = (spark_df["load_kwh"] - spark_df["imp_kwh"]).clip(lower=0.0) + spark_df["exp_kwh"]
+    spark_sav = (spark_df["load_kwh"] - spark_df["imp_kwh"]) * avg_rate + spark_df["exp_kwh"] * tariff.export_feed_in
+    spark_co2 = (spark_displaced * GRID_CO2_KG_PER_KWH) / 1000.0
 
     return {
         "hours": n_hours,
@@ -230,6 +235,8 @@ def compute_executive_kpis(
         "spark_load": spark_df["load_kwh"].round(1).tolist(),
         "spark_autarky": spark_autarky.round(1).tolist(),
         "spark_pr": spark_pr.round(1).tolist(),
+        "spark_savings": spark_sav.round(1).tolist(),
+        "spark_co2": spark_co2.round(3).tolist(),
     }
 
 
@@ -441,3 +448,251 @@ def resample_energy_frame(df: pd.DataFrame, freq_key: str) -> pd.DataFrame:
     # Drop empty gaps if any
     agg = agg.dropna(subset=["load_kw"], how="all")
     return agg.reset_index()
+
+
+def compute_period_deltas(
+    df: pd.DataFrame,
+    full_df: pd.DataFrame,
+    pv_capacity_kwp: float,
+    battery_capacity_kwh: float,
+    tariff: TariffScheme,
+) -> Dict[str, float]:
+    """Compute % deltas vs. preceding equal-length window (or 2nd-half vs 1st-half when full dataset)."""
+    if len(df) < 8:
+        return {"pv": 0.0, "load": 0.0, "autarky": 0.0, "pr": 0.0, "savings": 0.0, "co2": 0.0}
+
+    start_ts = df["timestamp"].min()
+    prior_pool = full_df.loc[full_df["timestamp"] < start_ts]
+
+    if len(prior_pool) >= max(24, len(df) // 2):
+        prev_df = prior_pool.iloc[-len(df) :].reset_index(drop=True)
+        curr_df = df
+    else:
+        mid = len(df) // 2
+        prev_df = df.iloc[:mid].reset_index(drop=True)
+        curr_df = df.iloc[mid:].reset_index(drop=True)
+
+    c_kpi = compute_executive_kpis(curr_df, pv_capacity_kwp, battery_capacity_kwh, tariff)
+    p_kpi = compute_executive_kpis(prev_df, pv_capacity_kwp, battery_capacity_kwh, tariff)
+
+    # Normalize totals to hourly rates in case window lengths differ slightly
+    c_hr = max(c_kpi["hours"], 1)
+    p_hr = max(p_kpi["hours"], 1)
+
+    def _pct_change(curr_val: float, prev_val: float) -> float:
+        if abs(prev_val) < 1e-6:
+            return 0.0
+        return float(np.clip(100.0 * (curr_val - prev_val) / abs(prev_val), -999.0, 999.0))
+
+    return {
+        "pv": round(_pct_change(c_kpi["total_pv_kwh"] / c_hr, p_kpi["total_pv_kwh"] / p_hr), 1),
+        "load": round(_pct_change(c_kpi["total_load_kwh"] / c_hr, p_kpi["total_load_kwh"] / p_hr), 1),
+        "autarky": round(c_kpi["self_sufficiency_pct"] - p_kpi["self_sufficiency_pct"], 1),
+        "pr": round(c_kpi["performance_ratio_pct"] - p_kpi["performance_ratio_pct"], 1),
+        "savings": round(_pct_change(c_kpi["net_savings"] / c_hr, p_kpi["net_savings"] / p_hr), 1),
+        "co2": round(_pct_change(c_kpi["co2_avoided_tons"] / c_hr, p_kpi["co2_avoided_tons"] / p_hr), 1),
+    }
+
+
+def compute_highlighted_bar_series(
+    df: pd.DataFrame,
+    metric_col: str = "load_kw",
+    freq_key: str = "1D",
+    z_threshold: float = 3.0,
+) -> Dict[str, Any]:
+    """Aggregate metric by 1h/1D/1W/ME, locate maximum bar, % changes, and |z-score| > 3 outliers."""
+    col = metric_col if metric_col in df.columns else "load_kw"
+    agg_df = resample_energy_frame(df, freq_key)
+    if agg_df.empty:
+        return {
+            "bars_df": pd.DataFrame(
+                columns=["timestamp", "value", "pct_vs_prev", "pct_vs_mean", "z_score", "is_max", "is_z_anomaly"]
+            ),
+            "max_val": 0.0,
+            "max_ts_label": "-",
+            "max_pct_vs_mean": 0.0,
+            "max_pct_vs_prev": 0.0,
+            "anomaly_count": 0,
+            "unit": "kW" if freq_key == "1h" else "kWh",
+        }
+
+    # Also detect hourly z > 3 spikes rolled into each bucket so coarse buckets (Weekly/Monthly) retain spike visibility
+    raw_vals = df[col].to_numpy(dtype=np.float64)
+    raw_std = float(np.std(raw_vals))
+    raw_z = (raw_vals - float(np.mean(raw_vals))) / raw_std if raw_std > 1e-6 else np.zeros_like(raw_vals)
+    hourly_z_flag = pd.Series(np.abs(raw_z) > z_threshold, index=df["timestamp"])
+    bucket_has_hourly_z = (
+        hourly_z_flag.resample(freq_key).max().reindex(agg_df.set_index("timestamp").index, fill_value=False).to_numpy()
+        if freq_key != "1h"
+        else (np.abs(raw_z) > z_threshold)
+    )
+
+    vals = agg_df[col].to_numpy(dtype=np.float64)
+    mean_val = float(np.mean(vals)) if len(vals) else 0.0
+    std_val = float(np.std(vals)) if len(vals) else 0.0
+    z_scores = (vals - mean_val) / std_val if std_val > 1e-6 else np.zeros_like(vals)
+
+    prev_vals = np.roll(vals, 1)
+    prev_vals[0] = vals[0]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        pct_vs_prev = np.where(np.abs(prev_vals) > 1e-6, 100.0 * (vals - prev_vals) / np.abs(prev_vals), 0.0)
+        pct_vs_prev[0] = 0.0
+    pct_vs_mean = 100.0 * (vals - mean_val) / max(abs(mean_val), 1e-6)
+
+    max_pos = int(np.argmax(vals))
+    is_max = np.zeros(len(vals), dtype=bool)
+    is_max[max_pos] = True
+    is_z_anom = (np.abs(z_scores) > z_threshold) | bucket_has_hourly_z
+
+    fmt_map = {"1h": "%Y-%m-%d %H:%M", "1D": "%Y-%m-%d", "1W": "%Y-%m-%d", "ME": "%Y-%m"}
+    ts_fmt = fmt_map.get(freq_key, "%Y-%m-%d")
+
+    bars_df = pd.DataFrame(
+        {
+            "timestamp": agg_df["timestamp"],
+            "label": agg_df["timestamp"].dt.strftime(ts_fmt),
+            "value": np.round(vals, 2),
+            "pct_vs_prev": np.round(pct_vs_prev, 1),
+            "pct_vs_mean": np.round(pct_vs_mean, 1),
+            "z_score": np.round(z_scores, 2),
+            "is_max": is_max,
+            "is_z_anomaly": is_z_anom,
+        }
+    )
+
+    return {
+        "bars_df": bars_df,
+        "max_idx": max_pos,
+        "max_val": float(vals[max_pos]),
+        "mean_val": mean_val,
+        "max_ts_label": str(bars_df["label"].iloc[max_pos]),
+        "max_pct_vs_mean": float(bars_df["pct_vs_mean"].iloc[max_pos]),
+        "max_pct_vs_prev": float(bars_df["pct_vs_prev"].iloc[max_pos]),
+        "anomaly_count": int(is_z_anom.sum()),
+        "hourly_z3_count": int((np.abs(raw_z) > z_threshold).sum()),
+        "unit": "kW" if freq_key == "1h" else "kWh",
+    }
+
+
+def compute_weekday_hour_heatmap(
+    df: pd.DataFrame,
+    metric_col: str = "load_kw",
+) -> Dict[str, Any]:
+    """Compute Weekday (Mon-Sun) x Hour (0-23) intensity matrix, peak hour, and after-18:00 share."""
+    col = metric_col if metric_col in df.columns else "load_kw"
+    weekday_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+    if df.empty:
+        empty_piv = pd.DataFrame(0.0, index=weekday_names, columns=list(range(24)))
+        return {
+            "pivot_df": empty_piv,
+            "peak_hour": 12,
+            "peak_hour_label": "12:00",
+            "peak_weekday": "Mon",
+            "peak_kw": 0.0,
+            "after_18_share_pct": 0.0,
+            "daytime_share_pct": 0.0,
+        }
+
+    work = df.assign(
+        dow=df["timestamp"].dt.day_of_week,
+        hour=df["timestamp"].dt.hour,
+    )
+    piv = work.pivot_table(index="dow", columns="hour", values=col, aggfunc="mean")
+    piv = piv.reindex(index=range(7), columns=range(24), fill_value=0.0).fillna(0.0)
+    piv.index = weekday_names
+
+    hourly_means = work.groupby("hour")[col].mean()
+    peak_hr = int(hourly_means.idxmax()) if not hourly_means.empty else 12
+
+    flat_idx = int(np.argmax(piv.values))
+    pk_r, pk_c = divmod(flat_idx, piv.shape[1])
+    peak_weekday = weekday_names[pk_r]
+    peak_cell_kw = float(piv.values[pk_r, pk_c])
+
+    total_energy = float(work[col].sum())
+    after_18_energy = float(work.loc[work["hour"] >= 18, col].sum())
+    daytime_energy = float(work.loc[(work["hour"] >= 8) & (work["hour"] < 18), col].sum())
+    after_18_pct = 100.0 * after_18_energy / total_energy if total_energy > 0 else 0.0
+    daytime_pct = 100.0 * daytime_energy / total_energy if total_energy > 0 else 0.0
+
+    return {
+        "pivot_df": piv,
+        "peak_hour": peak_hr,
+        "peak_hour_label": f"{peak_hr:02d}:00",
+        "peak_cell_hour_label": f"{pk_c:02d}:00",
+        "peak_weekday": peak_weekday,
+        "peak_kw": round(peak_cell_kw, 1),
+        "after_18_share_pct": round(after_18_pct, 1),
+        "daytime_share_pct": round(daytime_pct, 1),
+    }
+
+
+def compute_scenario_comparison(
+    df: pd.DataFrame,
+    pv_capacity_kwp: float,
+    battery_capacity_kwh: float,
+    battery_max_kw: float,
+    tariff: TariffScheme,
+) -> pd.DataFrame:
+    """Compare Grid-Only vs. Solar PV Only vs. Solar PV + Battery ESS across energy & ROI metrics."""
+    from solarguard.economics import compute_lifecycle_economics
+
+    if pv_capacity_kwp > 0:
+        eff_pv = float(pv_capacity_kwp)
+        eff_ess = float(battery_capacity_kwh) if battery_capacity_kwh > 0 else round(eff_pv * 1.2, 0)
+        eff_pcs = float(battery_max_kw) if battery_max_kw > 0 else round(eff_ess * 0.45, 0)
+    else:
+        rec = recommend_optimal_sizing(df, strategy="balanced")
+        eff_pv = rec["pv_kwp"]
+        eff_ess = rec["ess_kwh"]
+        eff_pcs = rec["ess_kw"]
+
+    scenarios = [
+        ("Grid-Only Baseline", 0.0, 0.0, 0.0),
+        ("Solar PV Only", eff_pv, 0.0, 0.0),
+        ("Solar PV + Battery ESS", eff_pv, eff_ess, eff_pcs),
+    ]
+
+    rows = []
+    for name, s_pv, s_ess, s_pcs in scenarios:
+        sim_df = simulate_custom_sizing(
+            df=df,
+            baseline_pv_kwp=pv_capacity_kwp,
+            target_pv_kwp=s_pv,
+            target_batt_kwh=s_ess,
+            target_batt_kw=s_pcs,
+        )
+        kp = compute_executive_kpis(sim_df, s_pv, s_ess, tariff)
+        if s_pv > 0 or s_ess > 0:
+            ec = compute_lifecycle_economics(
+                df=sim_df,
+                tariff=tariff,
+                pv_capacity_kwp=s_pv,
+                battery_capacity_kwh=s_ess,
+                pv_capex_per_kwp=tariff.default_pv_capex_per_kwp,
+                ess_capex_per_kwh=tariff.default_ess_capex_per_kwh,
+            )
+            lcoe_val = round(ec["hybrid_lcoe"], 2)
+            pb_val = f"{ec['simple_payback_yr']:.1f}" if ec["simple_payback_yr"] is not None else ">25"
+        else:
+            lcoe_val = 0.0
+            pb_val = "-"
+
+        rows.append(
+            {
+                "Scenario": name,
+                "PV (kWp)": round(s_pv, 0),
+                "Battery (kWh)": round(s_ess, 0),
+                "Self-Sufficiency (%)": round(kp["self_sufficiency_pct"], 1),
+                "Grid Import (kWh)": round(kp["grid_import_kwh"], 0),
+                "Peak Grid (kW)": round(kp["net_grid_peak_kw"], 1),
+                "Period Bill": round(kp["actual_net_bill"], 0),
+                "Net Savings": round(kp["net_savings"], 0),
+                "Savings (%)": round(kp["savings_pct"], 1),
+                "Hybrid LCOE": lcoe_val,
+                "Payback (yr)": pb_val,
+            }
+        )
+
+    return pd.DataFrame(rows)

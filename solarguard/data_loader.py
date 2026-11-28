@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import io
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
@@ -154,6 +155,99 @@ def auto_detect_mapping(columns: list[str]) -> Dict[str, Optional[str]]:
         detected["timestamp"] = columns[0]
 
     return detected
+
+
+@dataclass(frozen=True)
+class ValidationResult:
+    """Structured schema & data-quality validation summary for uploaded datasets."""
+
+    is_valid: bool
+    errors: List[str]
+    warnings: List[str]
+    row_count: int
+    valid_timestamp_count: int
+    missing_pct: float
+
+
+def validate_telemetry_dataframe(
+    raw_df: pd.DataFrame,
+    mapping: Dict[str, Optional[str]],
+) -> ValidationResult:
+    """Validate uploaded DataFrame schema, timestamps, and numeric channels with clear messages."""
+    errors: List[str] = []
+    warnings: List[str] = []
+
+    if raw_df is None or raw_df.empty:
+        return ValidationResult(
+            is_valid=False,
+            errors=["Dataset is empty (0 rows). Please upload a non-empty CSV or Excel file."],
+            warnings=[],
+            row_count=0,
+            valid_timestamp_count=0,
+            missing_pct=100.0,
+        )
+
+    n_rows = len(raw_df)
+    ts_col = mapping.get("timestamp")
+    if not ts_col or ts_col not in raw_df.columns:
+        errors.append(
+            f"Timestamp column '{ts_col}' was not found. Available columns: {', '.join(map(str, raw_df.columns[:8]))}."
+        )
+        return ValidationResult(False, errors, warnings, n_rows, 0, 100.0)
+
+    parsed_ts = pd.to_datetime(raw_df[ts_col], errors="coerce", dayfirst=False)
+    if parsed_ts.isna().mean() > 0.5:
+        parsed_ts = pd.to_datetime(raw_df[ts_col], errors="coerce", dayfirst=True)
+
+    valid_ts = int(parsed_ts.notna().sum())
+    if valid_ts < 4:
+        errors.append(
+            f"Only {valid_ts} valid timestamps could be parsed from '{ts_col}' (at least 4 timestamped rows required)."
+        )
+
+    dup_count = int(parsed_ts.dropna().duplicated().sum())
+    if dup_count > 0:
+        warnings.append(f"{dup_count:,} duplicate timestamps detected; duplicates are safely deduplicated.")
+
+    ld_col = mapping.get("load_kw")
+    pv_col = mapping.get("pv_ac_kw")
+    numeric_candidates = [c for c in raw_df.columns if c != ts_col]
+    has_any_numeric = False
+    missing_rates: List[float] = []
+
+    for col_name in filter(None, [ld_col, pv_col]):
+        if col_name in raw_df.columns:
+            coerced = _coerce_numeric_series(raw_df[col_name])
+            valid_frac = float(coerced.notna().mean())
+            missing_rates.append(100.0 * (1.0 - valid_frac))
+            if valid_frac > 0.0:
+                has_any_numeric = True
+            if (coerced.dropna() < 0).any():
+                warnings.append(f"Negative power/energy values found in '{col_name}'; clamped to >= 0.")
+
+    if not has_any_numeric:
+        for cand in numeric_candidates:
+            coerced = _coerce_numeric_series(raw_df[cand])
+            if coerced.notna().mean() > 0.3:
+                has_any_numeric = True
+                warnings.append(f"Unmapped column '{cand}' will be used as fallback demand series.")
+                break
+
+    if not has_any_numeric:
+        errors.append("No numeric power or energy column could be parsed from the uploaded file.")
+
+    avg_missing = round(float(np.mean(missing_rates)) if missing_rates else 0.0, 2)
+    if avg_missing > 20.0:
+        warnings.append(f"High missing value share ({avg_missing:.1f}%) — gaps up to 12h are time-interpolated.")
+
+    return ValidationResult(
+        is_valid=len(errors) == 0,
+        errors=errors,
+        warnings=warnings,
+        row_count=n_rows,
+        valid_timestamp_count=valid_ts,
+        missing_pct=avg_missing,
+    )
 
 
 def normalize_custom_dataset(

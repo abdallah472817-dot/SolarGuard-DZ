@@ -125,7 +125,15 @@ def run_energy_forecast(
         last_ts = work["timestamp"].iloc[-1]
         future_ts = pd.date_range(start=last_ts + pd.Timedelta(hours=1), periods=horizon_hours, freq="1h")
         return {
-            "metrics": {"mae": 0.0, "rmse": 0.0, "r2": 1.0, "nmae_pct": 0.0, "holdout_hours": holdout_n},
+            "metrics": {
+                "mae": 0.0,
+                "rmse": 0.0,
+                "r2": 1.0,
+                "nmae_pct": 0.0,
+                "baseline_mae": 0.0,
+                "skill_vs_baseline_pct": 0.0,
+                "holdout_hours": holdout_n,
+            },
             "backtest_df": pd.DataFrame(
                 {
                     "timestamp": work["timestamp"].iloc[split_idx:].to_numpy(),
@@ -133,6 +141,7 @@ def run_energy_forecast(
                     "predicted_p50": np.zeros(holdout_n),
                     "predicted_p10": np.zeros(holdout_n),
                     "predicted_p90": np.zeros(holdout_n),
+                    "baseline_p50": np.zeros(holdout_n),
                 }
             ),
             "forecast_df": pd.DataFrame(
@@ -141,6 +150,7 @@ def run_energy_forecast(
                     "forecast_p50": np.zeros(horizon_hours),
                     "forecast_p10": np.zeros(horizon_hours),
                     "forecast_p90": np.zeros(horizon_hours),
+                    "baseline_p50": np.zeros(horizon_hours),
                     "irradiance_proxy": np.zeros(horizon_hours),
                 }
             ),
@@ -219,6 +229,15 @@ def run_energy_forecast(
     r2 = float(r2_score(y_test, pred_test_p50)) if np.std(y_test) > 1e-6 else 1.0
     nmae_pct = 100.0 * mae / max(float(np.mean(y_test)), 1.0)
 
+    # Strictly causal 7-day (168h) seasonal-naive baseline from pre-split history
+    lag_period = 168 if len(y_train) >= 168 else 24
+    tail_ref = y_train[-lag_period:]
+    baseline_test = np.resize(tail_ref, holdout_n)
+    baseline_mae = float(mean_absolute_error(y_test, baseline_test))
+    skill_pct = (
+        100.0 * (baseline_mae - mae) / baseline_mae if baseline_mae > 1e-6 else 0.0
+    )
+
     perm = permutation_importance(model_p50, X_test, y_test, n_repeats=4, random_state=42)
     imp_vals = np.maximum(perm.importances_mean, 0.0)
     imp_sum = imp_vals.sum()
@@ -279,6 +298,10 @@ def run_energy_forecast(
         fut_p10[night_fut] = 0.0
         fut_p90[night_fut] = 0.0
 
+    # 7-day (168h) seasonal-naive baseline on future horizon
+    fut_lag_period = 168 if len(y_all) >= 168 else 24
+    baseline_fut = np.resize(y_all[-fut_lag_period:], horizon_hours)
+
     backtest_df = pd.DataFrame(
         {
             "timestamp": work["timestamp"].iloc[split_idx:].to_numpy(),
@@ -286,6 +309,7 @@ def run_energy_forecast(
             "predicted_p50": np.round(pred_test_p50, 2),
             "predicted_p10": np.round(pred_test_p10, 2),
             "predicted_p90": np.round(pred_test_p90, 2),
+            "baseline_p50": np.round(baseline_test, 2),
         }
     )
 
@@ -295,6 +319,7 @@ def run_energy_forecast(
             "forecast_p50": np.round(fut_p50, 2),
             "forecast_p10": np.round(fut_p10, 2),
             "forecast_p90": np.round(fut_p90, 2),
+            "baseline_p50": np.round(baseline_fut, 2),
             "irradiance_proxy": np.round(fut_irr, 1),
         }
     )
@@ -305,6 +330,8 @@ def run_energy_forecast(
             "rmse": round(rmse, 2),
             "r2": round(r2, 4),
             "nmae_pct": round(nmae_pct, 2),
+            "baseline_mae": round(baseline_mae, 2),
+            "skill_vs_baseline_pct": round(skill_pct, 1),
             "holdout_hours": holdout_n,
         },
         "backtest_df": backtest_df,
